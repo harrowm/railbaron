@@ -30,6 +30,18 @@ month                                  run on, with a summary
 trains    money    rivals    help
 ```
 
+## Game logs
+
+Every game played in the terminal is logged to `logs/`, with your commands and the rivals'. The log is
+an ordinary save: `load` it to carry on, or turn it into one JSON object per line (commands, goods
+carried, and each year's company books and trains) for analysis:
+
+```sh
+cargo run --release -p rail-cli -- --replay logs/FILE.sav --analyse game.jsonl
+```
+
+Start with `--no-log` to keep no record. Nothing is sent anywhere.
+
 ## Headless
 
 ```sh

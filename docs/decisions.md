@@ -54,3 +54,6 @@ Each decision made while building, with the reason. Newest last.
 - D22: Balance is measured by net worth over several seeds, the seat taking each temperament in turn.
   The levels rank correctly on average. Seeds differ little and single games can still cross over, so the
   figures are a first pass, not a tuned result.
+- D23: Freight earns a terminal charge on top of mileage (more for bulk) and passenger pay tapers with
+  distance. The terminal game logs every accepted command of every company as a replayable save in
+  `logs/`; analysis is derived from it by replay, so there is one record and no second format to drift.

@@ -1,16 +1,28 @@
 //! What a carrier is paid: distance, market saturation, freshness, the era and the company's
 //! tariff. Every term is a pure integer function (plan 3.5).
 
-use crate::defs::Perish;
+use crate::defs::{Category, Perish};
 use crate::num::{BP, Money, mul_bp};
 
-/// Distance factor per 100 km, in basis points. Short hauls earn a handling minimum; beyond
-/// 300 km each further kilometre is worth half.
+/// Distance factor per 100 km, in basis points. Freight earns a terminal charge on top of the
+/// mileage, dearest to handle for bulk goods, so that short mineral lines pay as they did.
+/// People and letters pay full rate only for short journeys and taper after that.
 #[must_use]
-pub fn distance_bp(distance_m: i64) -> i64 {
+pub fn distance_bp(distance_m: i64, category: Category) -> i64 {
     let km = distance_m.max(0) / 1_000;
-    let effective = km.min(300).saturating_add((km - 300).max(0) / 2);
-    effective.saturating_mul(100).max(2_000)
+    // Beyond 300 km a further kilometre of freight is worth half.
+    let mileage = km.min(300).saturating_add((km - 300).max(0) / 2);
+    let effective = match category {
+        Category::Raw => mileage.saturating_add(40),
+        Category::Intermediate | Category::Finished => mileage.saturating_add(20),
+        Category::Passenger | Category::Mail => {
+            let near = km.min(80);
+            let middle = (km.min(300) - 80).max(0) / 2;
+            let far = (km - 300).max(0) / 4;
+            near.saturating_add(middle).saturating_add(far).max(20)
+        }
+    };
+    effective.saturating_mul(100)
 }
 
 /// Value left in a cargo of a given age.
@@ -58,12 +70,16 @@ mod tests {
     };
 
     #[test]
-    fn distance_is_concave_with_a_minimum() {
-        assert_eq!(distance_bp(0), 2_000);
-        assert_eq!(distance_bp(-5), 2_000);
-        assert_eq!(distance_bp(100_000), 10_000);
-        assert_eq!(distance_bp(300_000), 30_000);
-        assert_eq!(distance_bp(500_000), 40_000);
+    fn bulk_earns_a_terminal_charge_and_passengers_taper() {
+        use Category::{Finished, Passenger, Raw};
+        assert_eq!(distance_bp(0, Raw), 4_000);
+        assert_eq!(distance_bp(-5, Finished), 2_000);
+        assert_eq!(distance_bp(100_000, Raw), 14_000);
+        assert_eq!(distance_bp(500_000, Raw), 44_000);
+        assert_eq!(distance_bp(0, Passenger), 2_000);
+        assert_eq!(distance_bp(80_000, Passenger), 8_000);
+        assert_eq!(distance_bp(300_000, Passenger), 19_000);
+        assert_eq!(distance_bp(500_000, Passenger), 24_000);
     }
 
     #[test]

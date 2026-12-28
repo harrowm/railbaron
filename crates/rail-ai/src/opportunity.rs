@@ -24,10 +24,9 @@ struct Scheme {
     yearly: Money,
     /// Rough cost, for ranking.
     rough_cost: Money,
+    /// What its trains would cost to keep at work for a year.
+    pub(crate) running: Money,
 }
-
-/// Roughly what a small engine costs to keep at work for a year, fuel included.
-const TRAIN_YEAR: Money = 100_000;
 
 impl Ai {
     pub(crate) fn open_route(&mut self, game: &mut Game) {
@@ -42,11 +41,12 @@ impl Ai {
         schemes.retain(|s| s.rough_cost <= budget);
         schemes.sort_by_key(|s| {
             // Takings less the cost of the money and of keeping a train at work.
-            let net = s.yearly - s.rough_cost / 20 - TRAIN_YEAR;
+            let net = s.yearly - s.rough_cost / 20 - s.running;
             let ret = i128::from(net) * 1_000 / i128::from(s.rough_cost.max(1));
             (-ret, s.res, s.from, s.to)
         });
-        schemes.retain(|s| s.yearly - s.rough_cost / 20 > TRAIN_YEAR);
+        // Nothing that cannot pay for its trains, fuel and capital with a margin to spare.
+        schemes.retain(|s| s.yearly > s.running * 3 / 2 + s.rough_cost / 10);
         for s in schemes.into_iter().take(SHORT_LIST) {
             if self.try_build(game, s) {
                 return;
@@ -104,6 +104,8 @@ impl Ai {
         let load = engine.map_or(20, |l| {
             i64::from(l.max_wagons).min(l.te_n / 1_750).clamp(1, 12) * 10
         });
+        // Two engines' wages and repairs for a year, with a quarter again for fuel.
+        let running = engine.map_or(0, |l| l.running_cost_per_day * 365 * 5 / 2);
         let pace = engine.map_or(300, |l| l.max_speed_mms * 36 / 1_000).max(1);
 
         let mut out = Vec::new();
@@ -146,8 +148,9 @@ impl Ai {
                 let round_trip_min = dist.saturating_mul(2) / pace + 240;
                 let per_train = load * 1_440 / round_trip_min.max(1);
                 let carried = supply.min(120).min(per_train * 2).max(1);
-                let per_day =
-                    carried.saturating_mul(def.base_price) * pricing::distance_bp(dist) / BP;
+                let per_day = carried.saturating_mul(def.base_price)
+                    * pricing::distance_bp(dist, def.category)
+                    / BP;
                 let mut yearly = per_day * 365 * weight / BP * pricing::era_bp(year) / BP;
                 if self.holds_stock(game, res, from) {
                     yearly = yearly * 3 / 2;
@@ -165,6 +168,7 @@ impl Ai {
                     supply: carried,
                     yearly,
                     rough_cost,
+                    running,
                 });
             }
         }

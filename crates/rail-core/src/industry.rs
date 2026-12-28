@@ -256,6 +256,11 @@ impl Game {
                 }
             }
         }
+        let category = self
+            .defs
+            .resources
+            .get(usize::from(batch.res))
+            .map_or(crate::defs::Category::Finished, |r| r.category);
         let age = self.w.tick.saturating_sub(batch.born);
         let tariff = self
             .w
@@ -263,7 +268,7 @@ impl Game {
             .get(company as usize)
             .map_or(BP, |c| c.tariff_bp);
         let factors = [
-            pricing::distance_bp(distance),
+            pricing::distance_bp(distance, category),
             demand,
             pricing::freshness_bp(perish, age),
             pricing::era_bp(self.year()),

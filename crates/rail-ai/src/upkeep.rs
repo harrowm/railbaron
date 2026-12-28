@@ -245,7 +245,7 @@ impl Ai {
                 .defs()
                 .locos
                 .get(usize::from(t.loco))
-                .map_or(0, |l| l.running_cost_per_day * 365);
+                .map_or(0, |l| l.running_cost_per_day * 365 * 3 / 2);
             if t.earned - then < keep {
                 losers.push(id);
             }

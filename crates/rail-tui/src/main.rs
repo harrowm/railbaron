@@ -5,11 +5,12 @@ use rail_tui::App;
 use std::io::{BufRead, Write};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: railbaron [--scenario england|usa] [--level level|rising|steep|summit] [--seed N] [--plain]";
+const USAGE: &str = "usage: railbaron [--scenario england|usa] [--level level|rising|steep|summit] [--seed N] [--plain] [--no-log]";
 
 fn main() -> ExitCode {
     let (mut scenario, mut seed, mut colour) = (String::from("england"), 1u64, true);
     let mut level = String::from("rising");
+    let mut log = true;
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
         let ok = match flag.as_str() {
@@ -20,6 +21,10 @@ fn main() -> ExitCode {
                 .map(|v| seed = v)
                 .is_some(),
             "--level" => args.next().map(|v| level = v).is_some(),
+            "--no-log" => {
+                log = false;
+                true
+            }
             "--plain" => {
                 colour = false;
                 true
@@ -36,6 +41,16 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     let mut out = std::io::stdout();
+    if log {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let path = std::path::PathBuf::from(format!("logs/{now}-{scenario}-{level}-{seed}.sav"));
+        match std::fs::create_dir_all("logs").and_then(|()| app.keep_journal(path.clone())) {
+            Ok(()) => eprintln!("This game is logged to {}", path.display()),
+            Err(e) => eprintln!("this game is not being logged: {e}"),
+        }
+    }
     let mut lines = std::io::stdin().lock().lines();
     // A closed pipe simply ends the game.
     if writeln!(out, "{}", app.welcome()).is_err() {

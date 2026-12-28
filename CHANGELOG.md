@@ -10,3 +10,5 @@
 - Wooden, iron and steel rail with axle-load limits; relaying and demolition.
 - Double track, one-way running, trains queuing behind one another, curve speed limits and tunnels.
 - Four difficulty levels (Level, Rising, Steep, Summit), net worth as the score, and a many-seed balance table.
+- Bulk freight pays a terminal charge and long passenger runs pay less; rivals skip schemes that cannot pay and sell losing trains.
+- Games are logged as they are played, with a JSON Lines analysis export.

@@ -8,8 +8,8 @@ use alloc::vec::Vec;
 use core::fmt::Write as _;
 use core::str::{FromStr, SplitAsciiWhitespace};
 
-/// Version of the save format. Bump when a command's shape changes.
-pub const SAVE_VERSION: u32 = 3;
+/// Version of the save format. Bump when a command's shape or the rules it plays under change.
+pub const SAVE_VERSION: u32 = 4;
 
 /// One accepted command.
 #[derive(Clone, Debug, PartialEq, Eq)]

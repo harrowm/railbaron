@@ -76,15 +76,30 @@ impl Game {
     /// # Errors
     /// The refusal, if a logged command is no longer accepted (the save is from other rules).
     pub fn replay(defs: Definitions, sc: &ScenarioDef, save: &SaveGame) -> Result<Self, Reject> {
+        Self::replay_watched(defs, sc, save, |_, _| {})
+    }
+
+    /// As [`Game::replay`], showing every tick to an onlooker, for analysis of a finished game.
+    ///
+    /// # Errors
+    /// As [`Game::replay`].
+    pub fn replay_watched(
+        defs: Definitions,
+        sc: &ScenarioDef,
+        save: &SaveGame,
+        mut watch: impl FnMut(&Self, TickReport),
+    ) -> Result<Self, Reject> {
         let mut g = Self::new(defs, sc, save.seed);
         for e in &save.log {
             while g.w.tick < e.tick {
-                g.tick();
+                let report = g.tick();
+                watch(&g, report);
             }
             g.submit(e.company, e.cmd.clone())?;
         }
         while g.w.tick < save.tick {
-            g.tick();
+            let report = g.tick();
+            watch(&g, report);
         }
         Ok(g)
     }

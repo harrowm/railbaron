@@ -29,6 +29,8 @@ pub struct App {
     pending: Option<build::Scheme>,
     news: news::News,
     finished: bool,
+    /// Where every command of this game, the player's and the rivals', is written.
+    journal: Option<std::path::PathBuf>,
 }
 
 const HELP: &str = "\
@@ -67,7 +69,29 @@ impl App {
             pending: None,
             news: news::News::default(),
             finished: false,
+            journal: None,
         })
+    }
+
+    /// Keeps a record of the game in a file, rewritten as play goes on. It is an ordinary save:
+    /// it can be loaded, replayed and analysed.
+    ///
+    /// # Errors
+    /// The file cannot be written.
+    pub fn keep_journal(&mut self, path: std::path::PathBuf) -> std::io::Result<()> {
+        std::fs::write(&path, self.game.save(&self.scenario).to_text())?;
+        self.journal = Some(path);
+        Ok(())
+    }
+
+    fn write_journal(&mut self) {
+        if let Some(path) = &self.journal {
+            // A full disk must not end the game; say so once and stop trying.
+            if let Err(e) = std::fs::write(path, self.game.save(&self.scenario).to_text()) {
+                eprintln!("the game log could not be written: {e}");
+                self.journal = None;
+            }
+        }
     }
 
     /// The game being played.
@@ -135,6 +159,7 @@ impl App {
     /// Advances one picture's worth of time and draws it.
     pub fn watch_frame(&mut self, days: u64, frames: u64) -> String {
         self.advance(days * TICKS_PER_DAY / frames.max(1));
+        self.write_journal();
         format!("{}\n{}", self.map_view(), self.prompt())
     }
 
@@ -168,6 +193,7 @@ impl App {
         };
         let rest: Vec<&str> = rest.iter().map(String::as_str).collect();
         let result = self.dispatch(verb, &rest);
+        self.write_journal();
         result.unwrap_or_else(|e| e)
     }
 

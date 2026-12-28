@@ -161,6 +161,23 @@ fn a_line_can_be_doubled_and_signalled() {
 }
 
 #[test]
+fn a_journal_records_the_game_as_it_is_played() {
+    let file = std::env::temp_dir().join(format!("railbaron-log-{}.sav", std::process::id()));
+    let mut app = App::new("england", 1, false).unwrap();
+    app.keep_journal(file.clone()).unwrap();
+    ask(&mut app, "line \"Wigan Pits\" Manchester");
+    ask(&mut app, "yes");
+    ask(&mut app, "run 40");
+    let body = std::fs::read_to_string(&file).unwrap();
+    assert!(body.contains(" 0 station "), "the player's commands");
+    assert!(body.contains(" 1 station "), "and the rivals'");
+    let mut other = App::new("england", 1, false).unwrap();
+    ask(&mut other, &format!("load \"{}\"", file.display()));
+    assert_eq!(other.game().state_hash(), app.game().state_hash());
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
 fn an_unknown_scenario_is_refused() {
     assert!(App::new("mars", 1, false).is_none());
 }

@@ -1,6 +1,8 @@
 //! Headless runner: every company computer-run, with a balance report and the final state hash.
 //! It can also replay a save and check that it reaches the same state.
 
+mod analysis;
+
 use rail_ai::{Director, Profile};
 use rail_core::num::{TICKS_PER_DAY, TICKS_PER_YEAR};
 use rail_core::replay::SaveGame;
@@ -8,7 +10,7 @@ use rail_core::world::{Event, Game};
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: railbaron-cli [--scenario england|usa] [--years N | --ticks N] \
-[--level NAME] [--seed N] [--every YEARS] [--routes] [--seeds N] [--replay FILE]";
+[--level NAME] [--seed N] [--every YEARS] [--routes] [--seeds N] [--replay FILE [--analyse OUT]]";
 
 struct Options {
     scenario: String,
@@ -19,6 +21,7 @@ struct Options {
     level: String,
     seeds: u64,
     replay: Option<String>,
+    analyse: Option<String>,
 }
 
 fn options() -> Option<Options> {
@@ -31,6 +34,7 @@ fn options() -> Option<Options> {
         level: "rising".into(),
         seeds: 0,
         replay: None,
+        analyse: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
@@ -50,6 +54,7 @@ fn options() -> Option<Options> {
             "--level" => o.level = args.next()?,
             "--seeds" => o.seeds = args.next()?.parse().ok()?,
             "--replay" => o.replay = Some(args.next()?),
+            "--analyse" => o.analyse = Some(args.next()?),
             _ => return None,
         }
     }
@@ -104,7 +109,13 @@ fn run(o: &Options) -> Result<(), String> {
         let save = SaveGame::from_text(&text).map_err(|e| format!("{path}: {e:?}"))?;
         let sc = rail_data::scenario(&save.scenario).ok_or("unknown scenario in save")?;
         let defs = rail_data::definitions_for(&sc);
-        let g = Game::replay(defs, &sc, &save).map_err(|e| format!("replay refused: {e:?}"))?;
+        let g = if let Some(out) = &o.analyse {
+            let (g, lines) = analysis::analyse(defs, &sc, &save)?;
+            std::fs::write(out, lines).map_err(|e| format!("{out}: {e}"))?;
+            g
+        } else {
+            Game::replay(defs, &sc, &save).map_err(|e| format!("replay refused: {e:?}"))?
+        };
         println!("state hash {:016x}", g.state_hash());
         return Ok(());
     }
