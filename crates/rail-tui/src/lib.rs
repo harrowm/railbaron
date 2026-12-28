@@ -1,6 +1,7 @@
 //! The player's side of the railway: the map, the reports and the commands typed at the prompt.
 //! It changes the world only by submitting commands, as the computer companies do.
 
+mod advice;
 mod build;
 mod map;
 mod news;
@@ -36,10 +37,15 @@ pub struct App {
     journal: Option<std::path::PathBuf>,
     /// The clock has been stopped by the player.
     paused: bool,
+    /// The last numbered list of ideas; `None` once an idea has been taken.
+    offers: Vec<Option<advice::Offer>>,
+    /// Head-on meets already counted on each stretch, this year's and last year's.
+    marks: std::collections::BTreeMap<u32, u32>,
+    last_marks: std::collections::BTreeMap<u32, u32>,
 }
 
 const HELP: &str = "\
-LOOK      map [place]      pan n|s|e|w     ideas           places [word]   info <place>
+LOOK      map [place]      pan n|s|e|w     ideas           idea <number>    places [word]   info <place>
           stations         trains          money           rivals          locos
 BUILD     service <from> <to> <goods> [wagons]   quote a line, stations and a train, then `yes`
           line <from> <to> [rail]                quote line and stations only
@@ -77,6 +83,9 @@ impl App {
             finished: false,
             journal: None,
             paused: false,
+            offers: Vec::new(),
+            marks: std::collections::BTreeMap::new(),
+            last_marks: std::collections::BTreeMap::new(),
         })
     }
 
@@ -193,7 +202,7 @@ impl App {
     pub fn welcome(&self) -> String {
         format!(
             "{}\n\nYou run {} from {}, on the {} level. Rivals are building too.\n\
-             Start with `ideas`, then `service <from> <to> <goods>`, then `month`.\n\
+             Start with `ideas`, then `idea 1` to do the first of them, then `month`.\n\
              `help` lists every command.",
             self.map_view(),
             self.my_name(),
@@ -249,7 +258,14 @@ impl App {
         let end = self.game.world().tick.saturating_add(ticks);
         while self.game.world().tick < end {
             let report = self.director.step(&mut self.game, end);
+            let new_year = report
+                .events
+                .iter()
+                .any(|e| matches!(e, rail_core::world::Event::NewYear { .. }));
             self.news.take(&self.game, report);
+            if new_year {
+                self.mark_year();
+            }
         }
     }
 
@@ -326,7 +342,11 @@ impl App {
                 self.paused = false;
                 "The clock is running.".to_string()
             }
-            "ideas" => self.ideas(),
+            // "ides" is a likely slip of the fingers.
+            "ideas" | "idea" | "ides" | "do" => match args.first() {
+                Some(_) => self.take_idea(number(0)?)?,
+                None => self.ideas(),
+            },
             "places" => self.places(args.first().copied()),
             "info" => self.info(args.first().ok_or("info <place>")?)?,
             "stations" => self.stations(),
@@ -439,6 +459,9 @@ impl App {
         self.game = game;
         self.scenario = save.scenario;
         self.pending = None;
+        self.offers.clear();
+        self.marks.clear();
+        self.last_marks.clear();
         self.news = news::News::default();
         Ok(format!("Loaded {file}.\n{}", self.map_view()))
     }

@@ -25,7 +25,8 @@ Steep and 1 on Summit (90 days at most for one command). `pause` works on Level 
 A first few minutes:
 
 ```
-ideas                                  what is worth carrying
+ideas                                  numbered suggestions: jams to fix, trains to add, traffic
+idea 1                                 do number 1 at once
 service London Birmingham passengers   quote a line, two stations and a train
 yes                                    build it
 watch 5                                watch five days go by

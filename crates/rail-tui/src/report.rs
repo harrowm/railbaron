@@ -5,7 +5,7 @@ use rail_core::world::TrainState;
 use std::fmt::Write as _;
 
 impl App {
-    fn resource_name(&self, id: u16) -> &'static str {
+    pub(crate) fn resource_name(&self, id: u16) -> &'static str {
         self.game
             .defs()
             .resources
@@ -13,39 +13,11 @@ impl App {
             .map_or("?", |r| r.name)
     }
 
-    fn name_at(&self, tile: (i32, i32)) -> String {
+    pub(crate) fn name_at(&self, tile: (i32, i32)) -> String {
         self.all_places()
             .into_iter()
             .find(|p| p.1 == tile)
             .map_or_else(String::new, |p| p.0)
-    }
-
-    pub(crate) fn ideas(&self) -> String {
-        let means = self
-            .game
-            .world()
-            .companies
-            .first()
-            .map_or(0, |c| c.cash + self.game.credit_limit(ME) - c.loan);
-        let mut ideas = rail_ai::ideas(&self.game, ME, 200);
-        ideas.retain(|i| i.cost <= means);
-        ideas.truncate(10);
-        if ideas.is_empty() {
-            return "No untried traffic occurs to anyone just now.".into();
-        }
-        let mut out = String::from("Traffic worth carrying (rough figures):\n");
-        for i in ideas {
-            let goods = self.resource_name(i.resource);
-            let (from, to) = (self.name_at(i.from), self.name_at(i.to));
-            let _ = writeln!(
-                out,
-                "  service \"{from}\" \"{to}\" {:<14} cost about {:>9}, takes about {:>8} a year",
-                format!("\"{goods}\""),
-                self.money(i.cost),
-                self.money(i.yearly),
-            );
-        }
-        out
     }
 
     /// What a works makes and needs.

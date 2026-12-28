@@ -15,3 +15,4 @@
 - The simulation runs from an event queue, about five times faster on long games. Saves from earlier builds no longer load.
 - The clock runs while the player thinks, faster at harder levels.
 - Passenger fares follow the years, falling as cars arrive; more people and mail travel, and rivals keep passenger trains.
+- `ideas` is a numbered list, including congestion fixes and extra trains; `idea N` carries one out. Jams are marked % on the map.

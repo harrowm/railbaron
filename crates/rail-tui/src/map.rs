@@ -167,6 +167,20 @@ impl App {
                 },
             );
         }
+        // Where trains keep getting in each other's way.
+        for (segment, _) in self.jams().into_iter().take(6) {
+            if let Some((x, y)) = self.middle(segment) {
+                if (left..left + vw).contains(&x) && (top..top + vh).contains(&y) {
+                    let at = usize::try_from((y - top) * vw + x - left).ok();
+                    if let Some(slot) = at.and_then(|i| grid.get_mut(i)) {
+                        *slot = Cell {
+                            glyph: '%',
+                            colour: "1;93",
+                        };
+                    }
+                }
+            }
+        }
         // Town names go beside their marks where the ground is bare.
         for c in &w.cities {
             let (x, y) = (c.tx - left, c.ty - top);
@@ -217,7 +231,7 @@ impl App {
                 out.push_str("\x1b[0m");
             }
         }
-        out.push_str("\n     @ town  # station  - | / \\ line  = two tracks  ! signal  * train  X held   letters: works (`places`)");
+        out.push_str("\n     @ town  # station  - | / \\ line  = two tracks  ! signal  * train  X held  % jams   letters: works (`places`)");
         out
     }
 }

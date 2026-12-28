@@ -15,7 +15,7 @@ fn ask(app: &mut App, line: &str) -> String {
 fn a_first_passenger_service_earns_money() {
     let mut app = App::new("england", 1, false).unwrap();
     assert!(app.welcome().contains("@ town"));
-    assert!(ask(&mut app, "ideas").contains("service"));
+    assert!(ask(&mut app, "ideas").contains("New traffic"));
     let quote = ask(&mut app, "service London Birmingham passengers 4");
     assert!(quote.contains("Type `yes`"), "{quote}");
     assert!(ask(&mut app, "yes").contains("Train 1 is in service"));
@@ -221,6 +221,40 @@ fn the_clock_runs_while_the_player_thinks_at_harder_levels() {
         90 * 1_440,
         "walking away costs a season at most"
     );
+}
+
+#[test]
+fn ideas_are_numbered_and_taken_without_a_further_yes() {
+    let mut app = App::new("england@level", 1, false).unwrap();
+    assert!(app.execute("idea 1").contains("no such idea"));
+    let list = ask(&mut app, "ideas");
+    assert!(
+        list.contains("  1. ") && list.contains("idea <number>"),
+        "{list}"
+    );
+    let done = ask(&mut app, "idea 1");
+    assert!(done.contains("in service"), "{done}");
+    assert!(ask(&mut app, "ides 1").contains("done already"));
+    for bad in ["idea 0", "idea 999", "idea x"] {
+        assert!(!app.execute(bad).is_empty());
+    }
+
+    // Two more trains on one single line soon get in each other's way.
+    let train = app.game().world().trains.iter().find(|t| t.1.owner == 0);
+    let (_, train) = train.unwrap();
+    let ends: Vec<u32> = train.orders.iter().map(|o| o.station).collect();
+    for _ in 0..2 {
+        ask(&mut app, &format!("buy s{} 0 2 passengers", ends[0]));
+        let id = app.game().world().next_train - 1;
+        ask(&mut app, &format!("orders {id} s{} s{}", ends[0], ends[1]));
+        ask(&mut app, "run 3");
+    }
+    ask(&mut app, "run 300");
+    let list = ask(&mut app, "ideas");
+    assert!(list.contains("Congestion"), "{list}");
+    ask(&mut app, "map");
+    let fixed = ask(&mut app, "idea 1");
+    assert!(fixed.contains("laid"), "{fixed}");
 }
 
 #[test]

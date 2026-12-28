@@ -85,7 +85,7 @@ impl News {
         if self.meets > 0 {
             let _ = writeln!(
                 out,
-                "   {} head-on meet(s): consider `siding <x> <y>`",
+                "   {} head-on meet(s): type `ideas` to see where and fix it",
                 self.meets
             );
         }
