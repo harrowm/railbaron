@@ -152,6 +152,8 @@ pub struct IndustryDef {
     pub outputs: Vec<(ResourceId, u32)>,
     /// Ticks per cycle.
     pub cycle_ticks: u32,
+    /// Year from which it works.
+    pub intro_year: u16,
     /// Highest level it can grow to.
     pub max_level: u8,
     /// Buffer size per resource per level.
@@ -300,15 +302,16 @@ pub struct Rules {
     pub max_loan: Money,
     /// Yearly interest on loans, basis points.
     pub loan_rate_bp: i64,
+    /// Longest unbroken stretch of water that can be bridged, metres.
+    pub max_bridge_m: i64,
     /// Price of a signal.
     pub signal_cost: Money,
     /// Days of negative cash before bankruptcy.
     pub bankrupt_days: u32,
-    /// Cost of an upgrade as a station class step: cities generate this many passengers per
-    /// 1 000 inhabitants per day.
-    pub pax_per_thousand: i64,
-    /// Mail per 1 000 inhabitants per day.
-    pub mail_per_thousand: i64,
+    /// Passengers a town sends out each day per 100 000 inhabitants.
+    pub pax_per_100k: i64,
+    /// Mail per 100 000 inhabitants per day.
+    pub mail_per_100k: i64,
 }
 
 /// Every definition the engine needs.

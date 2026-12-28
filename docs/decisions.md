@@ -34,3 +34,6 @@ Each decision made while building, with the reason. Newest last.
   A section with no signal anywhere stays free to enter, and trains meet head on.
 - **D15 Trains following each other on unsignalled track do not conflict.** Only opposing movements are penalised.
 - **D16 Deadlock is broken by timeout (D7), not by wait-for cycle detection** as plan 5.4 first proposed.
+- **D17 Scenario data is Rust tables in `rail-data`**, not RON files: no parser dependency (D1) and the compiler checks
+  the shape. Coastlines are rough polygons (revises D11's rectangle) and water wider than a scenario's longest
+  bridge cannot be crossed.

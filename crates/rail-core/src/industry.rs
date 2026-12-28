@@ -15,11 +15,15 @@ const NEGLECT_YEARS: u8 = 3;
 impl Game {
     /// One minute of work at every industry.
     pub(crate) fn produce(&mut self) {
+        let year = self.year();
         let defs = &self.defs;
         for ind in &mut self.w.industries {
             let Some(def) = defs.industries.get(usize::from(ind.kind)) else {
                 continue;
             };
+            if def.intro_year > year {
+                continue;
+            }
             let level = u32::from(ind.level);
             if let IndState::Producing(left) = ind.state {
                 if left > 1 {
@@ -126,17 +130,17 @@ impl Game {
             let (pop, stations) = (city.pop, city.stations.clone());
             let rules = &self.defs.rules;
             let rates = [
-                (Category::Passenger, rules.pax_per_thousand),
-                (Category::Mail, rules.mail_per_thousand),
+                (Category::Passenger, rules.pax_per_100k),
+                (Category::Mail, rules.mail_per_100k),
             ];
-            for (category, per_thousand) in rates {
+            for (category, per_100k) in rates {
                 let found = (0u16..).zip(&self.defs.resources).find(|(_, r)| {
                     r.category == category
                         && r.intro_year <= year
                         && r.regions.overlaps(self.region)
                 });
                 if let Some((res, _)) = found {
-                    let units = u32::try_from(pop * per_thousand / 1_000).unwrap_or(0);
+                    let units = u32::try_from(pop * per_100k / 100_000).unwrap_or(0);
                     self.share_out(&stations, res, units);
                 }
             }

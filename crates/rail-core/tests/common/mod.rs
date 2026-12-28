@@ -31,6 +31,7 @@ pub fn defs() -> Definitions {
         inputs: inputs.to_vec(),
         outputs: outputs.to_vec(),
         cycle_ticks: 120,
+        intro_year: 1800,
         max_level: 3,
         storage_cap: 40,
         glyph: 'i',
@@ -191,10 +192,11 @@ pub fn defs() -> Definitions {
             earthwork_div: 40,
             max_loan: 5_000_000,
             loan_rate_bp: 500,
+            max_bridge_m: 20_000,
             signal_cost: 2_000,
             bankrupt_days: 90,
-            pax_per_thousand: 1,
-            mail_per_thousand: 0,
+            pax_per_100k: 100,
+            mail_per_100k: 0,
         },
     }
 }

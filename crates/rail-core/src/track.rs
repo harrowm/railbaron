@@ -74,6 +74,7 @@ impl Game {
         let n = (len_m / (tile / 2).max(1)).max(1);
         let step_len = len_m / n;
         let mut water = 0i64;
+        let mut span = 0i64;
         let mut ascent = 0i64;
         let mut last_tile = from;
         let mut last_h = t.height(from.0, from.1);
@@ -84,6 +85,12 @@ impl Game {
             let ty = i32::try_from(py / tile).unwrap_or(0);
             if t.is_water(tx, ty) {
                 water += 1;
+                span += step_len;
+                if span > rules.max_bridge_m {
+                    return Err(Reject::Water);
+                }
+            } else {
+                span = 0;
             }
             if (tx, ty) != last_tile {
                 let h = t.height(tx, ty);

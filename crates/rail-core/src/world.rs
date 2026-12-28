@@ -937,10 +937,11 @@ mod tests {
             earthwork_div: 1,
             max_loan: 0,
             loan_rate_bp: 0,
+            max_bridge_m: 0,
             signal_cost: 0,
             bankrupt_days: 0,
-            pax_per_thousand: 0,
-            mail_per_thousand: 0,
+            pax_per_100k: 0,
+            mail_per_100k: 0,
         };
         let defs = Definitions {
             resources: Vec::new(),
