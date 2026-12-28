@@ -8,11 +8,31 @@ steel), track, signals and sidings, locomotives that feel the grade and the load
 by an AI. Two scenarios: **England** and **USA**, 1830 to 1960.
 
 The engine (`rail-core`) is deterministic and integer-only, with no graphics, so it can sit behind any
-front end. The first front end will be a terminal game. Licence MIT OR Apache-2.0; clean room (see `plan.md`).
+front end. The first front end is a terminal game. Licence MIT OR Apache-2.0; clean room (see `plan.md`).
 
-**Status:** early development; see the milestone table in `plan.md`. There is no playable game yet.
+**Status:** playable alpha in the terminal. Balance is rough and historical figures are estimates.
+
+## Play
 
 ```sh
+cargo run --release -p rail-tui -- --scenario england   # or usa
+```
+
+A first few minutes:
+
+```
+ideas                                  what is worth carrying
+service London Birmingham passengers   quote a line, two stations and a train
+yes                                    build it
+watch 5                                watch five days go by
+month                                  run on, with a summary
+trains    money    rivals    help
+```
+
+## Headless
+
+```sh
+cargo run --release -p rail-cli -- --scenario usa --years 20 --every 5 --seed 7
 cargo test --workspace
 ```
 

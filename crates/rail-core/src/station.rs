@@ -188,10 +188,12 @@ impl Game {
             .iter()
             .map(|i| (dist(i.tx, i.ty), i.name))
             .min_by_key(|p| p.0);
-        let base = match (city, ind) {
-            (Some((d, n)), _) if d <= 3 => String::from(n),
-            (_, Some((d, n))) if d <= 3 => String::from(n),
-            _ => alloc::format!("Halt {},{}", tile.0, tile.1),
+        // Whichever is nearer lends its name; a town wins a tie.
+        let base = match (city.filter(|c| c.0 <= 3), ind.filter(|i| i.0 <= 3)) {
+            (Some(c), Some(i)) if i.0 < c.0 => String::from(i.1),
+            (Some(c), _) => String::from(c.1),
+            (None, Some(i)) => String::from(i.1),
+            (None, None) => alloc::format!("Halt {},{}", tile.0, tile.1),
         };
         let mut name = base.clone();
         let mut k = 2;

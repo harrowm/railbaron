@@ -1,0 +1,118 @@
+//! M8 smoke test: a whole session typed at the prompt, in both countries.
+
+// Test helpers may unwrap; clippy only exempts `#[test]` bodies by itself.
+#![allow(clippy::unwrap_used)]
+
+use rail_tui::App;
+
+fn ask(app: &mut App, line: &str) -> String {
+    let out = app.execute(line);
+    assert!(!out.starts_with("unknown command"), "{line}: {out}");
+    out
+}
+
+#[test]
+fn a_first_passenger_service_earns_money() {
+    let mut app = App::new("england", 1, false).unwrap();
+    assert!(app.welcome().contains("@ town"));
+    assert!(ask(&mut app, "ideas").contains("service"));
+    let quote = ask(&mut app, "service London Birmingham passengers 4");
+    assert!(quote.contains("Type `yes`"), "{quote}");
+    assert!(ask(&mut app, "yes").contains("Train 1 is in service"));
+    let month = ask(&mut app, "month");
+    assert!(month.contains("Passengers"), "{month}");
+    let year = ask(&mut app, "year");
+    assert!(app.game().world().trains[&1].earned > 0, "{year}");
+    assert!(ask(&mut app, "trains").contains("London"));
+    assert!(ask(&mut app, "stations").contains("Birmingham"));
+    assert!(ask(&mut app, "money").contains("tariff 100%"));
+    assert!(ask(&mut app, "rivals").contains("Stephenson"));
+    assert!(ask(&mut app, "info London").contains("station s"));
+}
+
+#[test]
+fn every_command_answers_sensibly() {
+    let mut app = App::new("england", 1, true).unwrap();
+    for line in [
+        "help",
+        "map",
+        "map London",
+        "pan n",
+        "pan s",
+        "pan e",
+        "pan w",
+        "places",
+        "places coal",
+        "locos",
+        "trains",
+        "stations",
+        "borrow 1000",
+        "repay 1000",
+        "tariff 90",
+        "day",
+        "week",
+        "run 2",
+        "",
+    ] {
+        ask(&mut app, line);
+    }
+    assert!(ask(&mut app, "line \"Wigan Pits\" Manchester").contains("km of new line"));
+    ask(&mut app, "yes");
+    let bought = ask(&mut app, "buy wigan 0 2 coal");
+    // Rivals have already taken some train numbers.
+    let train: u32 = bought.split_whitespace().nth(1).unwrap().parse().unwrap();
+    let ordered = ask(&mut app, &format!("orders {train} wigan manchester full"));
+    assert!(ordered.contains("Orders given"), "{bought} / {ordered}");
+    ask(&mut app, "enlarge wigan");
+    ask(&mut app, "siding 29 48");
+    ask(&mut app, "signal 0 0");
+    ask(&mut app, &format!("fit {train} 0"));
+    ask(&mut app, "week");
+    assert!(ask(&mut app, &format!("sell {train}")).contains("Sold"));
+    for bad in [
+        "yes",
+        "buy x",
+        "orders",
+        "sell ten",
+        "map Atlantis",
+        "info",
+        "pan up",
+        "line London London",
+        "service London",
+        "borrow 999999999999",
+        "tariff 1",
+        "run -1",
+        "load /nonexistent",
+    ] {
+        let out = app.execute(bad);
+        assert!(!out.is_empty(), "{bad}");
+    }
+    assert!(app.execute("frobnicate").starts_with("unknown command"));
+    assert!(app.execute("map lon").contains("could be"));
+    assert_eq!(app.watch_request("watch 2"), Some((2, 24)));
+    assert_eq!(app.watch_request("map"), None);
+    assert!(app.watch_frame(1, 12).contains("@ town"));
+    ask(&mut app, "quit");
+    assert!(app.finished());
+}
+
+#[test]
+fn a_game_can_be_saved_and_loaded() {
+    let file = std::env::temp_dir().join(format!("railbaron-test-{}.sav", std::process::id()));
+    let file = file.to_str().unwrap();
+    let mut app = App::new("usa", 4, false).unwrap();
+    ask(&mut app, "service \"New York\" Philadelphia passengers");
+    ask(&mut app, "yes");
+    ask(&mut app, "run 40");
+    let hash = app.game().state_hash();
+    assert!(ask(&mut app, &format!("save \"{file}\"")).starts_with("Saved"));
+    let mut other = App::new("england", 1, false).unwrap();
+    assert!(ask(&mut other, &format!("load \"{file}\"")).starts_with("Loaded"));
+    assert_eq!(other.game().state_hash(), hash);
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn an_unknown_scenario_is_refused() {
+    assert!(App::new("mars", 1, false).is_none());
+}

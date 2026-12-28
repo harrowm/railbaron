@@ -7,3 +7,4 @@ mod opportunity;
 mod upkeep;
 
 pub use director::{Ai, Director, Profile};
+pub use opportunity::{Idea, ideas};

@@ -440,3 +440,43 @@ impl Ai {
 pub(crate) fn near(a: (i32, i32), b: (i32, i32), r: i32) -> bool {
     (a.0 - b.0).abs() <= r && (a.1 - b.1).abs() <= r
 }
+
+/// A traffic worth carrying, for a player looking for something to do.
+#[derive(Clone, Copy, Debug)]
+pub struct Idea {
+    /// Commodity.
+    pub resource: u16,
+    /// Source tile.
+    pub from: (i32, i32),
+    /// Buyer tile.
+    pub to: (i32, i32),
+    /// Rough yearly takings.
+    pub yearly: Money,
+    /// Rough outlay.
+    pub cost: Money,
+}
+
+/// The most promising traffics this company does not yet carry, best return first, at most one
+/// for each source.
+#[must_use]
+pub fn ideas(game: &Game, company: u32, count: usize) -> Vec<Idea> {
+    let ai = Ai::new(company, crate::Profile::by_index(0));
+    let mut schemes = ai.schemes(game);
+    schemes.sort_by_key(|s| {
+        let ret = i128::from(s.yearly) * 1_000 / i128::from(s.rough_cost.max(1));
+        (-ret, s.res, s.from, s.to)
+    });
+    let mut seen = std::collections::BTreeSet::new();
+    schemes
+        .into_iter()
+        .filter(|s| seen.insert((s.res, s.from)))
+        .take(count)
+        .map(|s| Idea {
+            resource: s.res,
+            from: s.from,
+            to: s.to,
+            yearly: s.yearly,
+            cost: s.rough_cost,
+        })
+        .collect()
+}

@@ -22,3 +22,4 @@ tagged *(verify)* and listed in `docs/verify.md`; sources in `docs/sources.md`.
 - After each push check CI (`gh run list`, needs network access).
 - Golden hashes (`crates/rail-cli/tests/golden.rs`) change only deliberately: set `UPDATE_GOLDEN=1`, review, commit.
 - Save/replay formats carry a version; bump when a serialised struct changes.
+- State (2026-12-28): M0 to M8 done. Open: balance (D18), verify list, rename of the project (title clash), M9 on.
