@@ -206,6 +206,13 @@ pub enum Event {
         /// Ticks of delay.
         ticks: u32,
     },
+    /// A train reached a scheduled stop.
+    Arrived {
+        /// Which.
+        train: TrainId,
+        /// Where.
+        station: StationId,
+    },
     /// A dated headline.
     Milestone {
         /// Year.
@@ -597,8 +604,10 @@ pub struct World {
     pub on_seg: Vec<Vec<TrainId>>,
     /// Trains in each block.
     pub block_count: Vec<u32>,
-    /// Congestion events per block since the start.
-    pub congestion: BTreeMap<BlockId, u32>,
+    /// Blocks that have a signal somewhere on them.
+    pub block_signalled: Vec<bool>,
+    /// Head-on meets per segment since the start.
+    pub congestion: BTreeMap<SegmentId, u32>,
 }
 
 /// A train as a front end draws it.
@@ -721,6 +730,7 @@ impl Game {
             next_train: 1,
             on_seg: Vec::new(),
             block_count: Vec::new(),
+            block_signalled: Vec::new(),
             congestion: BTreeMap::new(),
         };
         Self {

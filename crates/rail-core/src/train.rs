@@ -1,0 +1,191 @@
+//! The fleet: buying and selling engines and wagons and giving them their schedules (plan 3.8).
+
+use crate::defs::{LocoDef, LocoId, WagonClass};
+use crate::num::Money;
+use crate::world::{
+    CompanyId, Game, Loc, Order, Reject, StationId, Train, TrainId, TrainState, Wagon,
+};
+use alloc::vec::Vec;
+
+/// Longest schedule a train may be given.
+pub const MAX_ORDERS: usize = 16;
+
+impl Game {
+    /// Mass of a train with its load, kg.
+    #[must_use]
+    pub fn train_mass_kg(&self, t: &Train) -> i64 {
+        let engine = self
+            .defs
+            .locos
+            .get(usize::from(t.loco))
+            .map_or(0, |l| l.mass_kg);
+        t.wagons.iter().fold(engine, |mass, w| {
+            let tare = self
+                .defs
+                .wagons
+                .get(w.class.index())
+                .map_or(0, |d| d.tare_kg);
+            let load: i64 = w
+                .cargo
+                .iter()
+                .map(|b| {
+                    let unit = self
+                        .defs
+                        .resources
+                        .get(usize::from(b.res))
+                        .map_or(0, |r| r.unit_mass_kg);
+                    unit.saturating_mul(i64::from(b.units))
+                })
+                .sum();
+            mass.saturating_add(tare).saturating_add(load)
+        })
+    }
+
+    /// The locomotive type, if it can be bought this year in this scenario.
+    #[must_use]
+    pub fn loco_on_sale(&self, id: LocoId) -> Option<&LocoDef> {
+        let year = self.year();
+        self.defs.locos.get(usize::from(id)).filter(|l| {
+            l.intro_year <= year && year <= l.retire_year && l.regions.overlaps(self.region)
+        })
+    }
+
+    /// Price of an engine with its wagons.
+    #[must_use]
+    pub fn train_price(&self, loco: LocoId, wagons: &[WagonClass]) -> Money {
+        let engine = self.defs.locos.get(usize::from(loco)).map_or(0, |l| l.cost);
+        wagons.iter().fold(engine, |p, w| {
+            p.saturating_add(self.defs.wagons.get(w.index()).map_or(0, |d| d.cost))
+        })
+    }
+
+    pub(crate) fn cmd_buy_train(
+        &mut self,
+        c: CompanyId,
+        station: StationId,
+        loco: LocoId,
+        wagons: &[WagonClass],
+    ) -> Result<(), Reject> {
+        let st = self
+            .w
+            .stations
+            .get(station as usize)
+            .ok_or(Reject::NoSuchThing)?;
+        if st.owner != c {
+            return Err(Reject::NotOwner);
+        }
+        let node = st.node;
+        let def = self.loco_on_sale(loco).ok_or(Reject::NotAvailable)?;
+        if wagons.is_empty() || wagons.len() > usize::from(def.max_wagons) {
+            return Err(Reject::BadConsist);
+        }
+        let fuel_mj = def.fuel_cap_mj;
+        self.spend(c, self.train_price(loco, wagons))?;
+        let id = self.w.next_train;
+        self.w.next_train += 1;
+        self.w.trains.insert(
+            id,
+            Train {
+                owner: c,
+                loco,
+                upgrades: 0,
+                wagons: wagons
+                    .iter()
+                    .map(|&class| Wagon {
+                        class,
+                        cargo: Vec::new(),
+                    })
+                    .collect(),
+                orders: Vec::new(),
+                order_idx: 0,
+                state: TrainState::Idle,
+                loc: Loc::AtNode(node),
+                path: Vec::new(),
+                v_mms: 0,
+                fuel_mj,
+                wait_ticks: 0,
+                earned: 0,
+            },
+        );
+        Ok(())
+    }
+
+    fn own_train(&self, c: CompanyId, id: TrainId) -> Result<&Train, Reject> {
+        let t = self.w.trains.get(&id).ok_or(Reject::NoSuchThing)?;
+        if t.owner != c {
+            return Err(Reject::NotOwner);
+        }
+        Ok(t)
+    }
+
+    pub(crate) fn cmd_set_orders(
+        &mut self,
+        c: CompanyId,
+        id: TrainId,
+        orders: &[Order],
+    ) -> Result<(), Reject> {
+        let t = self.own_train(c, id)?;
+        if !(2..=MAX_ORDERS).contains(&orders.len()) {
+            return Err(Reject::BadOrders);
+        }
+        // Every stop must be ours and reachable from the one before, starting where the train is.
+        let mut from = match t.loc {
+            Loc::AtNode(n) => n,
+            Loc::OnSegment { seg, forward, .. } => {
+                let s = self.w.segments.get(seg as usize).ok_or(Reject::BadOrders)?;
+                if forward { s.b } else { s.a }
+            }
+        };
+        for o in orders.iter().chain(orders.first()) {
+            let st = self
+                .w
+                .stations
+                .get(o.station as usize)
+                .ok_or(Reject::BadOrders)?;
+            if st.owner != c || self.find_path(c, from, st.node).is_none() {
+                return Err(Reject::BadOrders);
+            }
+            from = st.node;
+        }
+        self.leave_platform(id);
+        if let Some(t) = self.w.trains.get_mut(&id) {
+            t.orders = orders.to_vec();
+            t.order_idx = 0;
+            t.path.clear();
+            t.wait_ticks = 0;
+            if !matches!(
+                t.state,
+                TrainState::Standoff { .. } | TrainState::BrokenDown { .. }
+            ) {
+                t.state = TrainState::Idle;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn cmd_sell_train(&mut self, c: CompanyId, id: TrainId) -> Result<(), Reject> {
+        let t = self.own_train(c, id)?;
+        let classes: Vec<WagonClass> = t.wagons.iter().map(|w| w.class).collect();
+        let refund = self.train_price(t.loco, &classes) / 2;
+        self.remove_train(id);
+        if let Some(co) = self.w.companies.get_mut(c as usize) {
+            co.cash = co.cash.saturating_add(refund);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn leave_platform(&mut self, id: TrainId) {
+        for s in &mut self.w.stations {
+            s.docked.retain(|&t| t != id);
+        }
+    }
+
+    /// Takes a train off the railway altogether.
+    pub(crate) fn remove_train(&mut self, id: TrainId) {
+        self.leave_platform(id);
+        if let Some(Loc::OnSegment { seg, .. }) = self.w.trains.get(&id).map(|t| t.loc) {
+            self.release(seg, id);
+        }
+        self.w.trains.remove(&id);
+    }
+}

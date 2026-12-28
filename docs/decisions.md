@@ -29,3 +29,8 @@ Each decision made while building, with the reason. Newest last.
   building a route needs the ids created by earlier commands.
 - **D13 Deferred to later milestones:** shares, rate wars and fleet renewal in the AI, seasons, weather adhesion, water towers,
   multiple track tiers upgrade command, ports, save files (the replay log plus state hash is the v1 save).
+- **D14 Leaving a station into a signalled section is signalled.** Revises D5: without this a passing siding could
+  not prevent meets, because a train could set out from a station against one already on the single line.
+  A section with no signal anywhere stays free to enter, and trains meet head on.
+- **D15 Trains following each other on unsignalled track do not conflict.** Only opposing movements are penalised.
+- **D16 Deadlock is broken by timeout (D7), not by wait-for cycle detection** as plan 5.4 first proposed.

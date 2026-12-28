@@ -107,6 +107,7 @@ impl Game {
             n.kind = NodeKind::Station(id);
         }
         self.link_catchment(id);
+        self.compile_blocks();
         Ok(())
     }
 

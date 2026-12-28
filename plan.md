@@ -437,6 +437,7 @@ snes-rs leans on external test ROMs. We have no equivalents, so the oracles are:
 **Status M0 (2026-12-28):** done except the dummy-tag release, which needs the owner's go-ahead to tag.
 **Status M1 (2026-12-28):** done. `Game`, commands, events, snapshot, state hash, versioned save/replay, golden hash.
 **Status M2 (2026-12-28):** done. Production, catchment, warehouses, payouts, growth; chain, station-size and starvation tests pass.
+**Status M3 (2026-12-28):** done. Track, costs, blocks, signals, sidings, meets, watchdog, pathfinding.
 
 Each milestone row gets a **Status:** note as it completes (snes-rs style), and ends with fmt, clippy, tests and coverage floors met.
 

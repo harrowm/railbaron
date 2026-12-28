@@ -39,6 +39,7 @@ impl Game {
     pub fn tick(&mut self) -> TickReport {
         self.w.tick += 1;
         self.produce();
+        self.run_trains();
         if self.w.tick % 60 == 0 {
             self.ship_output();
         }
@@ -97,6 +98,16 @@ impl Game {
 
     fn apply(&mut self, c: CompanyId, cmd: &Command) -> Result<(), Reject> {
         match cmd {
+            Command::BuildTrack { from, to, tier } => self.cmd_build_track(c, *from, *to, *tier),
+            Command::PlaceSignal { node } => self.cmd_place_signal(c, *node),
+            Command::BuildSiding { segment } => self.cmd_build_siding(c, *segment),
+            Command::BuyTrain {
+                station,
+                loco,
+                wagons,
+            } => self.cmd_buy_train(c, *station, *loco, wagons),
+            Command::SetOrders { train, orders } => self.cmd_set_orders(c, *train, orders),
+            Command::SellTrain { train } => self.cmd_sell_train(c, *train),
             Command::BuildStation { tile, class } => self.cmd_build_station(c, *tile, *class),
             Command::UpgradeStation { station, class } => {
                 self.cmd_upgrade_station(c, *station, *class)
