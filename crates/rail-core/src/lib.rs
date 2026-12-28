@@ -9,4 +9,9 @@
 
 extern crate alloc;
 
+mod company;
+pub mod defs;
 pub mod num;
+pub mod replay;
+pub mod sim;
+pub mod world;

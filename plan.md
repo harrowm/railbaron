@@ -435,6 +435,7 @@ snes-rs leans on external test ROMs. We have no equivalents, so the oracles are:
 | **M10** | 3D LOD pipeline, original art/audio, iOS build, polish, balance. | Beta. |
 
 **Status M0 (2026-12-28):** done except the dummy-tag release, which needs the owner's go-ahead to tag.
+**Status M1 (2026-12-28):** done. `Game`, commands, events, snapshot, state hash, versioned save/replay, golden hash.
 
 Each milestone row gets a **Status:** note as it completes (snes-rs style), and ends with fmt, clippy, tests and coverage floors met.
 
