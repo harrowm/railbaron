@@ -4,9 +4,12 @@
 use crate::defs::{Definitions, ScenarioDef};
 use crate::num::{TICKS_PER_DAY, TICKS_PER_YEAR};
 use crate::replay::{LogEntry, SaveGame};
-use crate::world::{Command, CompanyId, Event, Game, Reject};
+use crate::world::{Command, CompanyId, Due, Event, Game, Reject, TURN_DAYS};
 use alloc::string::String;
 use alloc::vec::Vec;
+
+/// How often works send their goods to the stations.
+const MINUTES_PER_DESPATCH: u64 = 60;
 
 /// What happened since the previous report.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -25,11 +28,16 @@ impl Game {
             .check_company(company)
             .and_then(|()| self.apply(company, &cmd));
         match result {
-            Ok(()) => self.log.push(LogEntry {
-                tick: self.w.tick,
-                company,
-                cmd,
-            }),
+            Ok(()) => {
+                // Anything built or changed may let a held train through or a works start.
+                self.wake_blocked();
+                self.poke_works();
+                self.log.push(LogEntry {
+                    tick: self.w.tick,
+                    company,
+                    cmd,
+                });
+            }
             Err(reason) => self.events.push(Event::CommandRejected { company, reason }),
         }
         result
@@ -37,20 +45,71 @@ impl Game {
 
     /// Advances the world by one game minute.
     pub fn tick(&mut self) -> TickReport {
-        self.w.tick += 1;
-        self.produce();
-        self.run_trains();
-        if self.w.tick % 60 == 0 {
-            self.ship_output();
-        }
-        if self.w.tick % TICKS_PER_DAY == 0 {
-            self.daily();
-        }
-        if self.w.tick % TICKS_PER_YEAR == 0 {
-            self.yearly();
+        self.step(self.w.tick + 1)
+    }
+
+    /// Jumps to the next minute at which anything is due, but no further than `limit`, and does
+    /// everything due then.
+    pub fn step(&mut self, limit: u64) -> TickReport {
+        let next = self.w.queue.first().map_or(limit, |e| e.0);
+        self.w.tick = next.clamp(self.w.tick, limit.max(self.w.tick));
+        while let Some(&(at, due)) = self.w.queue.first() {
+            if at > self.w.tick {
+                break;
+            }
+            self.w.queue.pop_first();
+            self.happen(due);
         }
         TickReport {
             events: core::mem::take(&mut self.events),
+        }
+    }
+
+    fn happen(&mut self, due: Due) {
+        match due {
+            Due::Works(id) => self.finish_batch(id),
+            Due::Train(id) => self.attend(id),
+            Due::Despatch => {
+                self.ship_output();
+                self.poke_works();
+                self.schedule(MINUTES_PER_DESPATCH, Due::Despatch);
+            }
+            Due::Day => {
+                self.daily();
+                self.schedule(TICKS_PER_DAY, Due::Day);
+            }
+            Due::Year => {
+                self.yearly();
+                self.schedule(TICKS_PER_YEAR, Due::Year);
+            }
+            Due::Turn(company) => {
+                let days = self
+                    .w
+                    .companies
+                    .get(company as usize)
+                    .map_or(0, |c| u64::from(c.handicap.think_days));
+                let days = if days == 0 { TURN_DAYS } else { days };
+                self.events.push(Event::TurnDue { company });
+                self.schedule(days * TICKS_PER_DAY, due);
+            }
+        }
+    }
+
+    fn schedule(&mut self, after: u64, due: Due) {
+        self.w.queue.insert((self.w.tick + after.max(1), due));
+    }
+
+    /// Puts the regular business of the calendar in the queue at the start of a game.
+    pub(crate) fn schedule_calendar(&mut self) {
+        self.schedule(MINUTES_PER_DESPATCH, Due::Despatch);
+        self.schedule(TICKS_PER_DAY, Due::Day);
+        self.schedule(TICKS_PER_YEAR, Due::Year);
+        // Turns are staggered so that no two companies act in the same minute.
+        for company in 0..u32::try_from(self.w.companies.len()).unwrap_or(0) {
+            self.schedule(
+                (u64::from(company) + 1) * TICKS_PER_DAY + 1,
+                Due::Turn(company),
+            );
         }
     }
 
@@ -92,13 +151,13 @@ impl Game {
         let mut g = Self::new(defs, sc, save.seed);
         for e in &save.log {
             while g.w.tick < e.tick {
-                let report = g.tick();
+                let report = g.step(e.tick);
                 watch(&g, report);
             }
             g.submit(e.company, e.cmd.clone())?;
         }
         while g.w.tick < save.tick {
-            let report = g.tick();
+            let report = g.step(save.tick);
             watch(&g, report);
         }
         Ok(g)

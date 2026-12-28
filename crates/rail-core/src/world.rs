@@ -6,7 +6,7 @@ use crate::defs::{
 };
 use crate::num::{Hasher, Money, Rng, TICKS_PER_DAY, TICKS_PER_YEAR};
 use crate::replay::LogEntry;
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -208,6 +208,11 @@ pub enum Event {
         /// Why.
         reason: Reject,
     },
+    /// A company's turn has come round.
+    TurnDue {
+        /// Whose.
+        company: CompanyId,
+    },
     /// Cargo was delivered and paid for.
     Delivered {
         /// Who was paid.
@@ -402,6 +407,34 @@ impl Segment {
     }
 }
 
+/// Days between a company's turns where its handicap does not say.
+pub const TURN_DAYS: u64 = 10;
+
+/// Anything due at a set time. Things due the same minute happen in the order listed here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Due {
+    /// A works finishes its batch.
+    Works(IndustryId),
+    /// A train needs attention: it has arrived, finished loading, been repaired and so on.
+    Train(TrainId),
+    /// The hourly despatch of goods from works to stations.
+    Despatch,
+    /// The end of a day: towns, breakdowns and accounts.
+    Day,
+    /// The end of a year.
+    Year,
+    /// A company's turn to take stock; the computer companies act on it.
+    Turn(CompanyId),
+}
+
+/// How far along a run of `len_mm` a train is at `now`, taking it to move evenly.
+pub(crate) fn along(len_mm: i64, depart: u64, arrive: u64, now: u64) -> i64 {
+    let whole = arrive.saturating_sub(depart).max(1);
+    let gone = now.saturating_sub(depart).min(whole);
+    let part = i128::from(len_mm) * i128::from(gone) / i128::from(whole);
+    i64::try_from(part).unwrap_or(len_mm)
+}
+
 /// Cargo of one kind from one origin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Batch {
@@ -447,8 +480,8 @@ pub struct Station {
 pub enum IndState {
     /// Waiting for inputs.
     Starved,
-    /// Working; ticks left.
-    Producing(u32),
+    /// Working; tick the batch is finished.
+    Producing(u64),
     /// Output buffer is full.
     OutputBlocked,
 }
@@ -554,14 +587,17 @@ impl Wagon {
 pub enum Loc {
     /// Standing at a node.
     AtNode(NodeId),
-    /// Running on a segment, `pos_mm` from the entry end.
+    /// Running on a segment. The run is worked out when the train sets off, so its place at any
+    /// moment follows from the two times.
     OnSegment {
         /// The segment.
         seg: SegmentId,
         /// Travelling from `a` to `b`.
         forward: bool,
-        /// Distance from the entry node, millimetres.
-        pos_mm: i64,
+        /// Tick it set off (later than now while it is delayed).
+        depart: u64,
+        /// Tick it reaches the far end.
+        arrive: u64,
     },
 }
 
@@ -576,13 +612,15 @@ pub enum TrainState {
     WaitingPlatform,
     /// At a platform.
     Loading {
-        /// Ticks spent.
-        dwell: u32,
+        /// Tick it drew in.
+        since: u64,
+        /// Tick goods were last moved.
+        worked: u64,
     },
     /// Head-on delay.
     Standoff {
-        /// Ticks left.
-        remaining: u32,
+        /// Tick the delay ends.
+        until: u64,
         /// Goes on afterwards.
         priority: bool,
     },
@@ -590,8 +628,8 @@ pub enum TrainState {
     Yielding,
     /// Broken down.
     BrokenDown {
-        /// Ticks left.
-        remaining: u32,
+        /// Tick repairs finish.
+        until: u64,
     },
     /// No orders or no route.
     Idle,
@@ -622,14 +660,14 @@ pub struct Train {
     pub v_mms: i64,
     /// Fuel left, megajoules of work.
     pub fuel_mj: i64,
-    /// Consecutive ticks waiting at a signal.
-    pub wait_ticks: u32,
+    /// Tick it was first held where it stands, or 0.
+    pub waiting_since: u64,
+    /// Tick it next needs attention.
+    pub wake: u64,
     /// Revenue earned.
     pub earned: Money,
     /// Part of a unit loaded so far, basis points.
     pub progress: i64,
-    /// Work done since the last whole megajoule was drawn from the bunker, joules.
-    pub work_j: i64,
 }
 
 /// All mutable simulation state.
@@ -669,6 +707,10 @@ pub struct World {
     pub block_signalled: Vec<bool>,
     /// Head-on meets per segment since the start.
     pub congestion: BTreeMap<SegmentId, u32>,
+    /// The event queue: everything that is going to happen, soonest first.
+    pub queue: BTreeSet<(u64, Due)>,
+    /// Trains held at a signal or a full station, to be woken when something clears.
+    pub blocked: BTreeSet<TrainId>,
 }
 
 /// A train as a front end draws it.
@@ -794,8 +836,10 @@ impl Game {
             block_count: Vec::new(),
             block_signalled: Vec::new(),
             congestion: BTreeMap::new(),
+            queue: BTreeSet::new(),
+            blocked: BTreeSet::new(),
         };
-        Self {
+        let mut game = Self {
             defs,
             w,
             rng: Rng::new(seed),
@@ -805,7 +849,10 @@ impl Game {
             end_year: sc.end_year,
             seed,
             log: Vec::new(),
-        }
+        };
+        game.schedule_calendar();
+        game.poke_works();
+        game
     }
 
     /// The definitions.
@@ -885,7 +932,8 @@ impl Game {
             Loc::OnSegment {
                 seg,
                 forward,
-                pos_mm,
+                depart,
+                arrive,
             } => {
                 let Some(s) = self.w.segments.get(seg as usize) else {
                     return (0, 0);
@@ -898,7 +946,7 @@ impl Game {
                     return (0, 0);
                 };
                 let len_mm = (s.len_m * 1000).max(1);
-                let p = pos_mm.clamp(0, len_mm);
+                let p = along(len_mm, depart, arrive, self.w.tick);
                 (
                     f.x_m + (g.x_m - f.x_m) * p / len_mm,
                     f.y_m + (g.y_m - f.y_m) * p / len_mm,
@@ -951,17 +999,18 @@ impl Game {
             h.write_i64(t.fuel_mj);
             h.write_i64(t.earned);
             h.write_i64(t.progress);
-            h.write_i64(t.work_j);
             match t.loc {
                 Loc::AtNode(n) => h.write_u64(u64::from(n)),
                 Loc::OnSegment {
                     seg,
                     forward,
-                    pos_mm,
+                    depart,
+                    arrive,
                 } => {
                     h.write_u64(u64::from(seg) + (1 << 40));
                     h.write_u64(u64::from(forward));
-                    h.write_i64(pos_mm);
+                    h.write_u64(depart);
+                    h.write_u64(arrive);
                 }
             }
             for w in &t.wagons {
@@ -1077,17 +1126,20 @@ mod tests {
             loc: Loc::OnSegment {
                 seg: 0,
                 forward: false,
-                pos_mm: 250_000,
+                depart: 0,
+                arrive: 4,
             },
             path: Vec::new(),
             v_mms: 5,
             fuel_mj: 6,
-            wait_ticks: 0,
+            waiting_since: 0,
+            wake: 0,
             earned: 7,
             progress: 0,
-            work_j: 0,
         };
         g.w.trains.insert(1, train);
+        // A quarter of the run is done.
+        g.w.tick = 1;
         let view = g.snapshot().trains.remove(0);
         assert_eq!((view.x_m, view.y_m, view.load), (750, 0, 3));
         assert_ne!(g.state_hash(), empty);

@@ -13,13 +13,21 @@ const MIN_DWELL: u32 = 2;
 const MAX_WAIT: u32 = 7 * TICKS_PER_DAY as u32;
 
 impl Game {
-    /// One minute at a platform; true when the train is ready to leave.
-    pub(crate) fn work_platform(&mut self, t: &mut Train, dwell: u32) -> bool {
+    /// The work of `minutes` at a platform; true when the train is ready to leave.
+    pub(crate) fn work_platform(&mut self, t: &mut Train, dwell: u32, minutes: u32) -> bool {
         let Some(order) = t.orders.get(t.order_idx).copied() else {
             return true;
         };
         let station = order.station;
-        let busy = self.unload(t, station) || self.load(t, station);
+        // Keep on until the time is used up or there is nothing left to move.
+        let mut spare = minutes;
+        let mut busy = false;
+        while self.unload(t, station, &mut spare) || self.load(t, station, &mut spare) {
+            busy = true;
+            if spare == 0 {
+                break;
+            }
+        }
         if dwell < MIN_DWELL {
             return false;
         }
@@ -40,31 +48,55 @@ impl Game {
             .map_or(0, |w| w.capacity)
     }
 
-    /// Whole units the platform can move this minute, carrying fractions over.
-    fn budget(&self, t: &mut Train, station: StationId, res: ResourceId) -> u32 {
+    /// Loading speed for a commodity here, units per minute in basis points.
+    fn rate(&self, t: &Train, station: StationId, res: ResourceId) -> i64 {
         let Some(class) = self
             .w
             .stations
             .get(station as usize)
             .and_then(|s| self.defs.station_classes.get(usize::from(s.class)))
         else {
-            return 0;
+            return 1;
         };
         let load_bp = self
             .defs
             .resources
             .get(usize::from(res))
             .map_or(BP, |r| r.load_bp);
-        t.progress = t
+        load_rate_bp(class, load_bp, t.wagons.len()).max(1)
+    }
+
+    /// Whole units that can be moved in the time left, at most `wanted`. The time they take comes
+    /// off `spare`; a fraction of a unit is carried over in the train's progress.
+    fn budget(
+        &self,
+        t: &mut Train,
+        station: StationId,
+        res: ResourceId,
+        wanted: u32,
+        spare: &mut u32,
+    ) -> u32 {
+        let rate = self.rate(t, station, res);
+        let have = t
             .progress
-            .saturating_add(load_rate_bp(class, load_bp, t.wagons.len()));
-        let units = t.progress / BP;
-        t.progress -= units * BP;
-        u32::try_from(units).unwrap_or(u32::MAX)
+            .saturating_add(rate.saturating_mul(i64::from(*spare)));
+        let units = u32::try_from(have / BP).unwrap_or(u32::MAX).min(wanted);
+        let cost = i64::from(units) * BP;
+        if units < wanted {
+            // Out of time: keep the part unit for next visit.
+            t.progress = have - cost;
+            *spare = 0;
+        } else {
+            let used = ((cost - t.progress).max(0) + rate - 1) / rate;
+            let used = u32::try_from(used).unwrap_or(u32::MAX).min(*spare);
+            t.progress = (t.progress + rate * i64::from(used) - cost).max(0);
+            *spare -= used;
+        }
+        units
     }
 
     /// Moves some cargo off the train; false if nothing aboard is wanted here.
-    fn unload(&mut self, t: &mut Train, station: StationId) -> bool {
+    fn unload(&mut self, t: &mut Train, station: StationId, spare: &mut u32) -> bool {
         let found = t.wagons.iter().enumerate().find_map(|(w, wagon)| {
             let b = wagon
                 .cargo
@@ -76,7 +108,7 @@ impl Game {
         let Some(batch) = t.wagons.get(w).and_then(|x| x.cargo.get(b)).copied() else {
             return false;
         };
-        let units = batch.units.min(self.budget(t, station, batch.res));
+        let units = self.budget(t, station, batch.res, batch.units, spare);
         if units == 0 {
             return true;
         }
@@ -99,11 +131,18 @@ impl Game {
     }
 
     /// Moves some cargo from the warehouse aboard; false if there is nothing to take.
-    fn load(&mut self, t: &mut Train, station: StationId) -> bool {
+    fn load(&mut self, t: &mut Train, station: StationId, spare: &mut u32) -> bool {
         let Some(st) = self.w.stations.get(station as usize) else {
             return false;
         };
-        let waiting: Vec<ResourceId> = st.warehouse.iter().map(|b| b.res).collect();
+        // Each commodity once, oldest first, and only those some later stop will buy.
+        let mut waiting: Vec<ResourceId> = Vec::new();
+        for b in &st.warehouse {
+            if !waiting.contains(&b.res) {
+                waiting.push(b.res);
+            }
+        }
+        waiting.retain(|&r| self.sells_later(t, station, r));
         // A wagon carries one commodity: top up a part load before opening an empty one.
         let choose = |empty: bool| {
             t.wagons.iter().enumerate().find_map(|(w, wagon)| {
@@ -118,7 +157,7 @@ impl Game {
                         .get(usize::from(r))
                         .is_some_and(|d| d.wagon == wagon.class);
                     let same = wagon.cargo.first().is_none_or(|c| c.res == r);
-                    fits && same && self.sells_later(t, station, r)
+                    fits && same
                 })?;
                 Some((w, res, room))
             })
@@ -126,7 +165,14 @@ impl Game {
         let Some((w, res, room)) = choose(false).or_else(|| choose(true)) else {
             return false;
         };
-        let units = room.min(self.budget(t, station, res));
+        let held: u32 = self.w.stations.get(station as usize).map_or(0, |s| {
+            s.warehouse
+                .iter()
+                .filter(|b| b.res == res)
+                .map(|b| b.units)
+                .sum()
+        });
+        let units = self.budget(t, station, res, room.min(held), spare);
         for batch in self.take_cargo(station, res, units) {
             self.credit_pickup(station, res, batch.units);
             if let Some(wagon) = t.wagons.get_mut(w) {

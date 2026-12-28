@@ -2,14 +2,20 @@
 //! on unsignalled track and the watchdog that stops any wait being permanent (plan 5).
 
 use crate::num::{SUBSTEP_S, SUBSTEPS, mul_bp};
+
 use crate::physics::Drive;
 use crate::world::{
-    Event, Game, Loc, NodeId, NodeKind, SegmentId, StationId, Train, TrainId, TrainState,
+    Due, Event, Game, Loc, NodeId, NodeKind, SegmentId, StationId, Train, TrainId, TrainState,
+    along,
 };
 use alloc::vec::Vec;
 
 /// How often a train with nowhere to go looks again.
 const IDLE_RETRY: u64 = 60;
+/// How often a loading train moves goods.
+const LOAD_STEP: u64 = 10;
+/// A wake time that never comes: something else must wake the train.
+const NEVER: u64 = u64::MAX;
 
 /// What a train may do at the end of the line it stands on.
 enum Entry {
@@ -17,84 +23,127 @@ enum Entry {
     Clear(SegmentId),
     /// An opposing train is on it and nothing protects the section.
     Meet(SegmentId),
-    /// Held at the signal.
-    Held,
+    /// Held at the signal, or until the given tick behind a train that has just left.
+    Held(Option<u64>),
     /// No track leads there any more.
     NoRoute,
 }
 
+/// A run over one segment, worked out before the train sets off.
+struct Run {
+    ticks: u64,
+    exit_v: i64,
+    work_j: i64,
+    stalled: bool,
+}
+
 impl Game {
-    pub(crate) fn run_trains(&mut self) {
-        let ids: Vec<TrainId> = self.w.trains.keys().copied().collect();
-        for id in ids {
-            // The train is lifted out so that the others can be examined while it moves.
-            if let Some(mut t) = self.w.trains.remove(&id) {
-                self.run_train(id, &mut t);
-                self.w.trains.insert(id, t);
+    /// Attends to a train whose time has come.
+    pub(crate) fn attend(&mut self, id: TrainId) {
+        // The train is lifted out so that the others can be examined while it moves.
+        if let Some(mut t) = self.w.trains.remove(&id) {
+            t.wake = NEVER;
+            let next = self.run_train(id, &mut t);
+            t.wake = next;
+            if next != NEVER {
+                self.w.queue.insert((next, Due::Train(id)));
             }
+            self.w.trains.insert(id, t);
         }
     }
 
-    fn run_train(&mut self, id: TrainId, t: &mut Train) {
+    /// Brings a train's next attention forward (or sets it).
+    pub(crate) fn wake_at(&mut self, id: TrainId, at: u64) {
+        if let Some(t) = self.w.trains.get_mut(&id) {
+            self.w.queue.remove(&(t.wake, Due::Train(id)));
+            t.wake = at;
+            self.w.queue.insert((at, Due::Train(id)));
+        }
+    }
+
+    /// Something has cleared: held trains look again next minute.
+    pub(crate) fn wake_blocked(&mut self) {
+        let next = self.w.tick + 1;
+        while let Some(id) = self.w.blocked.pop_first() {
+            self.wake_at(id, next);
+        }
+    }
+
+    /// Does what is due and returns when to look again.
+    fn run_train(&mut self, id: TrainId, t: &mut Train) -> u64 {
+        let now = self.w.tick;
         match t.state {
             TrainState::Idle => {
-                if (self.w.tick + u64::from(id)) % IDLE_RETRY == 0 {
-                    self.start(id, t);
-                }
+                self.start(id, t);
             }
             TrainState::Moving => match t.loc {
                 Loc::AtNode(n) => self.at_node(id, t, n, false),
-                Loc::OnSegment { .. } => self.advance(id, t),
+                Loc::OnSegment { arrive, .. } if arrive > now => return arrive,
+                Loc::OnSegment { .. } => self.reach_end(id, t),
             },
             TrainState::WaitingSignal | TrainState::Yielding => {
                 if let Loc::AtNode(n) = t.loc {
-                    t.wait_ticks += 1;
-                    let force = t.wait_ticks > self.defs.rules.deadlock_ticks;
+                    let held = now.saturating_sub(t.waiting_since);
+                    let force =
+                        t.waiting_since > 0 && held > u64::from(self.defs.rules.deadlock_ticks);
                     self.at_node(id, t, n, force);
                 }
             }
             TrainState::WaitingPlatform => self.arrive(id, t),
-            TrainState::Loading { dwell } => {
-                if self.work_platform(t, dwell) {
+            TrainState::Loading { since, worked } => {
+                let dwell = u32::try_from(now - since).unwrap_or(u32::MAX);
+                let minutes = u32::try_from(now - worked).unwrap_or(u32::MAX);
+                if self.work_platform(t, dwell, minutes) {
                     self.depart(id, t);
                 } else {
-                    t.state = TrainState::Loading {
-                        dwell: dwell.saturating_add(1),
-                    };
+                    t.state = TrainState::Loading { since, worked: now };
                 }
             }
-            TrainState::Standoff {
-                remaining,
-                priority,
-            } => {
-                t.state = if remaining > 1 {
-                    TrainState::Standoff {
-                        remaining: remaining - 1,
-                        priority,
+            TrainState::Standoff { until, priority } => {
+                if until <= now {
+                    t.state = if priority {
+                        TrainState::Moving
+                    } else {
+                        TrainState::Yielding
+                    };
+                    if !priority {
+                        t.waiting_since = now;
                     }
-                } else if priority {
-                    TrainState::Moving
-                } else {
-                    TrainState::Yielding
-                };
+                }
             }
-            TrainState::BrokenDown { remaining } => {
-                t.state = if remaining > 1 {
-                    TrainState::BrokenDown {
-                        remaining: remaining - 1,
-                    }
-                } else {
-                    TrainState::Moving
-                };
+            TrainState::BrokenDown { until } => {
+                if until <= now {
+                    t.state = TrainState::Moving;
+                }
             }
         }
+        self.next_look(id, t)
     }
 
-    fn axle(&self, t: &Train) -> i64 {
-        self.defs
-            .locos
-            .get(usize::from(t.loco))
-            .map_or(0, |l| l.axle_kg)
+    /// When a train in its present state next needs attention.
+    fn next_look(&mut self, id: TrainId, t: &Train) -> u64 {
+        let now = self.w.tick;
+        match t.state {
+            TrainState::Idle => now + IDLE_RETRY,
+            TrainState::Moving => match t.loc {
+                Loc::OnSegment { arrive, .. } => arrive.max(now + 1),
+                Loc::AtNode(_) => now + 1,
+            },
+            TrainState::WaitingSignal | TrainState::Yielding => {
+                self.w.blocked.insert(id);
+                // The watchdog: however long the wait, it is looked at again after this.
+                let patience = u64::from(self.defs.rules.deadlock_ticks) + 1;
+                (t.waiting_since + patience).max(now + 1)
+            }
+            TrainState::WaitingPlatform => {
+                self.w.blocked.insert(id);
+                NEVER
+            }
+            TrainState::Loading { .. } => now + LOAD_STEP,
+            TrainState::Standoff { until, .. } | TrainState::BrokenDown { until } => {
+                until.max(now + 1)
+            }
+        }
     }
 
     fn target(&self, t: &Train) -> Option<(StationId, NodeId)> {
@@ -112,6 +161,17 @@ impl Game {
         } else if let Some(path) = self.find_path_for(t.owner, here, goal, self.axle(t)) {
             t.path = path;
             t.state = TrainState::Moving;
+            self.at_node(id, t, here, false);
+        }
+    }
+
+    fn hold(&self, t: &mut Train) {
+        t.v_mms = 0;
+        if t.waiting_since == 0 {
+            t.waiting_since = self.w.tick.max(1);
+        }
+        if t.state != TrainState::Yielding {
+            t.state = TrainState::WaitingSignal;
         }
     }
 
@@ -125,16 +185,18 @@ impl Game {
             return;
         };
         match self.entry(t, node, next, force) {
-            Entry::Clear(seg) => self.enter(id, t, seg, node),
+            Entry::Clear(seg) => self.enter(id, t, seg, node, self.w.tick),
             // A train already giving way waits for the other to clear the section.
             Entry::Meet(seg) if force || t.state != TrainState::Yielding => {
                 self.meet(id, t, seg, node);
             }
-            Entry::Meet(_) => {}
-            Entry::Held => {
-                t.v_mms = 0;
-                if t.state != TrainState::Yielding {
-                    t.state = TrainState::WaitingSignal;
+            Entry::Meet(_) => self.hold(t),
+            Entry::Held(clear) => {
+                self.hold(t);
+                if let Some(at) = clear {
+                    // Only following a train just gone: try again as soon as it is clear.
+                    t.state = TrainState::Moving;
+                    t.wake = at;
                 }
             }
             // The line was altered under the train: find the way again.
@@ -150,6 +212,13 @@ impl Game {
                 t.path = path.unwrap_or_default();
             }
         }
+    }
+
+    fn axle(&self, t: &Train) -> i64 {
+        self.defs
+            .locos
+            .get(usize::from(t.loco))
+            .map_or(0, |l| l.axle_kg)
     }
 
     /// An opposing train on a segment, for a train about to run from `from`.
@@ -188,29 +257,39 @@ impl Game {
         200_000 + 10_000 * i64::try_from(t.wagons.len()).unwrap_or(0)
     }
 
-    /// True if a train ahead has not yet drawn clear of the start of a segment.
-    fn just_left(&self, seg: SegmentId, from: NodeId) -> bool {
-        let forward = self
-            .w
-            .segments
-            .get(seg as usize)
-            .is_some_and(|s| s.a == from);
+    /// When the last train to leave this way will have drawn clear, if it has not yet.
+    fn just_left(&self, seg: SegmentId, from: NodeId) -> Option<u64> {
+        let s = self.w.segments.get(seg as usize)?;
+        let (forward, len_mm) = (s.a == from, (s.len_m * 1_000).max(1));
         self.w
             .on_seg
-            .get(seg as usize)
-            .into_iter()
-            .flatten()
-            .any(|id| {
-                self.w.trains.get(id).is_some_and(|o| {
-                    matches!(o.loc, Loc::OnSegment { forward: f, pos_mm, .. }
-                    if f == forward && pos_mm < self.headway_mm(o))
-                })
+            .get(seg as usize)?
+            .iter()
+            .filter_map(|id| {
+                let o = self.w.trains.get(id)?;
+                let Loc::OnSegment {
+                    forward: f,
+                    depart,
+                    arrive,
+                    ..
+                } = o.loc
+                else {
+                    return None;
+                };
+                let room = self.headway_mm(o).min(len_mm);
+                if f != forward || along(len_mm, depart, arrive, self.w.tick) >= room {
+                    return None;
+                }
+                let whole = i128::from(arrive.saturating_sub(depart));
+                let need = whole * i128::from(room) / i128::from(len_mm);
+                Some(depart + u64::try_from(need).unwrap_or(0) + 1)
             })
+            .max()
     }
 
-    /// The furthest a following train may run: behind the nearest one ahead going the same way,
-    /// with that train's speed.
-    fn clear_to(&self, seg: SegmentId, forward: bool, pos: i64) -> Option<(i64, i64)> {
+    /// The earliest a train may reach the far end behind those already going that way, with the
+    /// speed of the one immediately ahead.
+    fn behind(&self, seg: SegmentId, forward: bool, len_mm: i64) -> Option<(u64, i64)> {
         self.w
             .on_seg
             .get(seg as usize)?
@@ -219,14 +298,20 @@ impl Game {
                 let o = self.w.trains.get(id)?;
                 match o.loc {
                     Loc::OnSegment {
-                        forward: f, pos_mm, ..
-                    } if f == forward && pos_mm > pos => {
-                        Some(((pos_mm - self.headway_mm(o)).max(pos), o.v_mms))
+                        forward: f,
+                        depart,
+                        arrive,
+                        ..
+                    } if f == forward => {
+                        let whole = i128::from(arrive.saturating_sub(depart).max(1));
+                        let gap = whole * i128::from(self.headway_mm(o).min(len_mm))
+                            / i128::from(len_mm.max(1));
+                        Some((arrive + u64::try_from(gap).unwrap_or(0) + 1, o.v_mms))
                     }
                     _ => None,
                 }
             })
-            .min()
+            .max()
     }
 
     /// Fastest a train can take the turn from one stretch into the next.
@@ -278,7 +363,7 @@ impl Game {
             let occupied = self.w.block_count.get(block).copied().unwrap_or(0) > 0;
             !(occupied && self.needs_block(seg, from))
                 && self.opposing(seg, from).is_none()
-                && !self.just_left(seg, from)
+                && self.just_left(seg, from).is_none()
         };
         if let Some(&(_, seg)) = ways.iter().find(free) {
             return Entry::Clear(seg);
@@ -291,7 +376,16 @@ impl Game {
             return Entry::Meet(seg);
         }
         if !force {
-            Entry::Held
+            // With no block or oncoming train in the way, only the gap is being waited for.
+            let following = ways.iter().find_map(|&(_, seg)| {
+                let block = self.w.segments.get(seg as usize)?.block as usize;
+                let occupied = self.w.block_count.get(block).copied().unwrap_or(0) > 0;
+                let shut = occupied && self.needs_block(seg, from);
+                (!shut && self.opposing(seg, from).is_none())
+                    .then(|| self.just_left(seg, from))
+                    .flatten()
+            });
+            Entry::Held(following)
         } else if self.opposing(first, from).is_some() {
             Entry::Meet(first)
         } else {
@@ -299,23 +393,132 @@ impl Game {
         }
     }
 
-    fn enter(&mut self, id: TrainId, t: &mut Train, seg: SegmentId, from: NodeId) {
+    /// Sets a train running along a segment from `from`, leaving at `depart`, and works out when
+    /// it will get to the other end.
+    fn enter(&mut self, id: TrainId, t: &mut Train, seg: SegmentId, from: NodeId, depart: u64) {
         let Some(s) = self.w.segments.get(seg as usize) else {
             return;
         };
+        let (forward, len_mm, block) = (s.a == from, (s.len_m * 1_000).max(1), s.block as usize);
+        let Some(run) = self.plan_run(t, seg, forward, len_mm) else {
+            return;
+        };
+        let mut arrive = depart + run.ticks;
+        t.v_mms = run.exit_v;
+        if let Some((earliest, their_v)) = self.behind(seg, forward, len_mm) {
+            if earliest > arrive {
+                arrive = earliest;
+                t.v_mms = t.v_mms.min(their_v);
+            }
+        }
+        if run.stalled {
+            self.events.push(Event::Stalled { train: id });
+        }
+        t.fuel_mj = (t.fuel_mj - run.work_j / 1_000_000).max(0);
         t.loc = Loc::OnSegment {
             seg,
-            forward: s.a == from,
-            pos_mm: 0,
+            forward,
+            depart,
+            arrive,
         };
         t.state = TrainState::Moving;
-        t.wait_ticks = 0;
-        let block = s.block as usize;
+        t.waiting_since = 0;
+        self.w.blocked.remove(&id);
         if let Some(v) = self.w.on_seg.get_mut(seg as usize) {
             v.push(id);
         }
         if let Some(n) = self.w.block_count.get_mut(block) {
             *n += 1;
+        }
+    }
+
+    /// Runs the physics over a segment. Once the speed settles the rest is simple division.
+    fn plan_run(&self, t: &Train, seg: SegmentId, forward: bool, len_mm: i64) -> Option<Run> {
+        let mut drive = self.drive(t, seg, forward)?;
+        // Work left in the bunker; once it is done the train can only crawl.
+        let fuel_j = t.fuel_mj.saturating_mul(1_000_000);
+        let fuel_bp = self.fitted(t).fuel_bp;
+        let crawl = (self.defs.rules.crawl_mms / 4).max(1);
+        let (mut v, mut pos, mut ticks, mut work_j) = (t.v_mms, 0i64, 0u64, 0i64);
+        let mut stalled = false;
+        while pos < len_mm {
+            if work_j >= fuel_j {
+                drive.limit_mms = drive.limit_mms.min(self.defs.rules.crawl_mms);
+            }
+            let before = v;
+            let mut pulled = 0;
+            for _ in 0..SUBSTEPS {
+                let (mut next, pull) = drive.step(v);
+                if next == 0 {
+                    // Banked up the hill at a crawl so that no train is stranded for ever.
+                    stalled |= v == 0 && drive.stalls();
+                    next = crawl;
+                }
+                v = next;
+                pulled = pull;
+                pos = pos.saturating_add(v * SUBSTEP_S);
+                work_j = work_j.saturating_add(mul_bp(pull * (v * SUBSTEP_S / 1_000), fuel_bp));
+            }
+            ticks += 1;
+            if v == before && pos < len_mm {
+                let minute = (v * SUBSTEP_S * SUBSTEPS).max(1);
+                let each = mul_bp(pulled * (minute / 1_000), fuel_bp);
+                let mut rest = (len_mm - pos + minute - 1) / minute;
+                // Skip to the end, or to where the fuel gives out.
+                if each > 0 && work_j < fuel_j {
+                    rest = rest.min((fuel_j - work_j + each - 1) / each);
+                }
+                ticks += u64::try_from(rest).unwrap_or(0);
+                pos = pos.saturating_add(minute.saturating_mul(rest));
+                work_j = work_j.saturating_add(each.saturating_mul(rest));
+            }
+        }
+        Some(Run {
+            ticks: ticks.max(1),
+            exit_v: v,
+            work_j,
+            stalled,
+        })
+    }
+
+    /// Holds a train where it is on the line for a while; those behind are held back with it.
+    fn delay(&mut self, id: TrainId, t: &mut Train, by: u64) {
+        let Loc::OnSegment {
+            seg,
+            forward,
+            depart,
+            arrive,
+        } = t.loc
+        else {
+            return;
+        };
+        t.loc = Loc::OnSegment {
+            seg,
+            forward,
+            depart: depart + by,
+            arrive: arrive + by,
+        };
+        let followers: Vec<TrainId> = self.w.on_seg.get(seg as usize).cloned().unwrap_or_default();
+        for other in followers {
+            let Some(o) = self.w.trains.get_mut(&other) else {
+                continue;
+            };
+            if let Loc::OnSegment {
+                forward: f,
+                arrive: a,
+                depart: d,
+                ..
+            } = o.loc
+            {
+                if other != id && f == forward && a > arrive {
+                    o.loc = Loc::OnSegment {
+                        seg,
+                        forward,
+                        depart: d + by,
+                        arrive: a + by,
+                    };
+                }
+            }
         }
     }
 
@@ -334,6 +537,7 @@ impl Game {
             if let Some(n) = self.w.block_count.get_mut(block) {
                 *n = n.saturating_sub(1);
             }
+            self.wake_blocked();
         }
     }
 
@@ -359,12 +563,12 @@ impl Game {
         let block = self.w.segments.get(seg as usize).map_or(0, |s| s.block);
         *self.w.congestion.entry(seg).or_insert(0) += 1;
 
-        let stand = |priority| TrainState::Standoff {
-            remaining: penalty.max(1),
-            priority,
-        };
+        let by = u64::from(penalty.max(1));
+        let until = self.w.tick + by;
+        let stand = |priority| TrainState::Standoff { until, priority };
+        other.v_mms = 0;
         if i_win {
-            // Set the other train back, then run on.
+            // Set the other train back; this one sets off when the delay is over.
             if let Loc::OnSegment {
                 seg: s, forward, ..
             } = other.loc
@@ -374,12 +578,18 @@ impl Game {
                     other.loc = Loc::AtNode(if forward { sg.a } else { sg.b });
                 }
             }
-            self.enter(id, t, seg, from);
+            t.v_mms = 0;
+            self.enter(id, t, seg, from, until);
+        } else {
+            t.v_mms = 0;
+            self.delay(other_id, &mut other, by);
         }
         t.state = stand(i_win);
         other.state = stand(!i_win);
-        t.v_mms = 0;
-        other.v_mms = 0;
+        self.w.queue.remove(&(other.wake, Due::Train(other_id)));
+        other.wake = until;
+        self.w.queue.insert((until, Due::Train(other_id)));
+        self.w.blocked.remove(&other_id);
         self.w.trains.insert(other_id, other);
         let (priority, shunted) = if i_win {
             (id, other_id)
@@ -423,59 +633,15 @@ impl Game {
         Some(drive.scaled(fitted.power_bp, fitted.roll_bp, fitted.drag_bp))
     }
 
-    fn advance(&mut self, id: TrainId, t: &mut Train) {
-        let Loc::OnSegment {
-            seg,
-            forward,
-            pos_mm,
-        } = t.loc
-        else {
-            return;
-        };
-        let Some(drive) = self.drive(t, seg, forward) else {
+    /// The train has got to the end of its segment: off it, and on to whatever comes next.
+    fn reach_end(&mut self, id: TrainId, t: &mut Train) {
+        let Loc::OnSegment { seg, forward, .. } = t.loc else {
             return;
         };
         let Some(s) = self.w.segments.get(seg as usize) else {
             return;
         };
-        let (len_mm, end) = (s.len_m * 1_000, if forward { s.b } else { s.a });
-        let fuel_bp = self.fitted(t).fuel_bp;
-        let start = if forward { s.a } else { s.b };
-        let ahead = self.clear_to(seg, forward, pos_mm);
-        let mut pos = pos_mm;
-        for _ in 0..SUBSTEPS {
-            let (mut v, pull) = drive.step(t.v_mms);
-            if v == 0 && drive.stalls() {
-                // Banked up the hill at a crawl so that no train is stranded for ever.
-                v = self.defs.rules.crawl_mms / 4;
-                if t.v_mms == 0 {
-                    self.events.push(Event::Stalled { train: id });
-                }
-            }
-            t.v_mms = v;
-            pos = pos.saturating_add(v * SUBSTEP_S);
-            t.work_j = t
-                .work_j
-                .saturating_add(mul_bp(pull * (v * SUBSTEP_S / 1_000), fuel_bp));
-            if let Some((limit, their_v)) = ahead.filter(|a| pos > a.0) {
-                pos = limit;
-                t.v_mms = t.v_mms.min(their_v);
-                break;
-            }
-            if pos >= len_mm {
-                break;
-            }
-        }
-        t.fuel_mj = (t.fuel_mj - t.work_j / 1_000_000).max(0);
-        t.work_j %= 1_000_000;
-        if pos < len_mm {
-            t.loc = Loc::OnSegment {
-                seg,
-                forward,
-                pos_mm: pos,
-            };
-            return;
-        }
+        let (start, end) = if forward { (s.a, s.b) } else { (s.b, s.a) };
         self.release(seg, id);
         t.loc = Loc::AtNode(end);
         if t.path.first() == Some(&end) {
@@ -488,6 +654,7 @@ impl Game {
         {
             t.v_mms = t.v_mms.min(limit);
         }
+        self.at_node(id, t, end, false);
     }
 
     /// Fills the bunker and tank at a station and charges for it.
@@ -522,9 +689,14 @@ impl Game {
                 continue;
             }
             let ticks = 120 + u32::try_from(self.rng.below(480)).unwrap_or(0);
-            if let Some(t) = self.w.trains.get_mut(&id) {
-                t.state = TrainState::BrokenDown { remaining: ticks };
-                t.v_mms = 0;
+            if let Some(mut t) = self.w.trains.remove(&id) {
+                let until = self.w.tick + u64::from(ticks);
+                self.delay(id, &mut t, u64::from(ticks));
+                t.state = TrainState::BrokenDown { until };
+                self.w.queue.remove(&(t.wake, Due::Train(id)));
+                t.wake = until;
+                self.w.queue.insert((until, Due::Train(id)));
+                self.w.trains.insert(id, t);
                 self.events.push(Event::TrainBrokeDown { train: id, ticks });
             }
         }
@@ -551,7 +723,13 @@ impl Game {
         st.docked.push(id);
         st.visits += 1;
         t.progress = 0;
-        t.state = TrainState::Loading { dwell: 0 };
+        t.waiting_since = 0;
+        self.w.blocked.remove(&id);
+        let now = self.w.tick;
+        t.state = TrainState::Loading {
+            since: now,
+            worked: now,
+        };
         self.refuel(t);
         self.events.push(Event::Arrived { train: id, station });
     }

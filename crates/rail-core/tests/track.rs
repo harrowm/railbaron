@@ -469,8 +469,13 @@ fn a_following_train_never_overtakes_on_the_line() {
             rail_core::world::Loc::OnSegment {
                 seg,
                 forward: true,
-                pos_mm,
-            } => Some((seg, pos_mm)),
+                depart,
+                arrive,
+            } => {
+                let now = g.world().tick;
+                let done = now.saturating_sub(depart) * 1_000_000 / (arrive - depart).max(1);
+                Some((seg, done))
+            }
             _ => None,
         };
         let now = match (at(first), at(second)) {

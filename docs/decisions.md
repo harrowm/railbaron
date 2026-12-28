@@ -57,3 +57,8 @@ Each decision made while building, with the reason. Newest last.
 - D23: Freight earns a terminal charge on top of mileage (more for bulk) and passenger pay tapers with
   distance. The terminal game logs every accepted command of every company as a replayable save in
   `logs/`; analysis is derived from it by replay, so there is one record and no second format to drift.
+- D24: One event queue of `(minute, Due)` holds everything that is going to happen: works batches,
+  trains, despatch, day and year ends and company turns. The game jumps from event to event. Ties
+  resolve by the order of `Due`, then by id, so replays match. A run between junctions is worked out
+  once when the train sets off; waiting trains are woken by whatever releases them. This replaces
+  per-minute updating. Company turns are core events that the computer players act on.

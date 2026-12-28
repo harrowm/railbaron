@@ -3,7 +3,7 @@
 use crate::defs::{LocoDef, LocoId, Traction, UpgradeId, WagonClass};
 use crate::num::{BP, Money, mul_bp};
 use crate::world::{
-    CompanyId, Game, Loc, Order, Reject, StationId, Train, TrainId, TrainState, Wagon,
+    CompanyId, Due, Game, Loc, Order, Reject, StationId, Train, TrainId, TrainState, Wagon,
 };
 use alloc::vec::Vec;
 
@@ -133,12 +133,13 @@ impl Game {
                 path: Vec::new(),
                 v_mms: 0,
                 fuel_mj,
-                wait_ticks: 0,
+                waiting_since: 0,
+                wake: 0,
                 earned: 0,
                 progress: 0,
-                work_j: 0,
             },
         );
+        self.wake_at(id, self.w.tick + 1);
         Ok(())
     }
 
@@ -192,12 +193,24 @@ impl Game {
             t.orders = orders.to_vec();
             t.order_idx = 0;
             t.path.clear();
-            t.wait_ticks = 0;
-            if !matches!(
+            t.waiting_since = 0;
+            let halted = matches!(
                 t.state,
                 TrainState::Standoff { .. } | TrainState::BrokenDown { .. }
-            ) {
-                t.state = TrainState::Idle;
+            );
+            // A train between junctions runs on and takes up the new orders when it gets there.
+            if !halted {
+                if matches!(t.loc, Loc::OnSegment { .. }) {
+                    t.state = TrainState::Moving;
+                } else {
+                    t.state = TrainState::Idle;
+                    t.wake = 0;
+                }
+            }
+        }
+        if let Some(t) = self.w.trains.get(&id) {
+            if matches!(t.state, TrainState::Idle) {
+                self.wake_at(id, self.w.tick + 1);
             }
         }
         Ok(())
@@ -263,8 +276,14 @@ impl Game {
     }
 
     pub(crate) fn leave_platform(&mut self, id: TrainId) {
+        let mut left = false;
         for s in &mut self.w.stations {
+            let before = s.docked.len();
             s.docked.retain(|&t| t != id);
+            left |= s.docked.len() < before;
+        }
+        if left {
+            self.wake_blocked();
         }
     }
 
@@ -274,6 +293,10 @@ impl Game {
         if let Some(Loc::OnSegment { seg, .. }) = self.w.trains.get(&id).map(|t| t.loc) {
             self.release(seg, id);
         }
-        self.w.trains.remove(&id);
+        if let Some(t) = self.w.trains.remove(&id) {
+            self.w.queue.remove(&(t.wake, Due::Train(id)));
+        }
+        self.w.blocked.remove(&id);
+        self.wake_blocked();
     }
 }

@@ -164,8 +164,9 @@ impl App {
     }
 
     fn advance(&mut self, ticks: u64) {
-        for _ in 0..ticks {
-            let report = self.director.tick(&mut self.game);
+        let end = self.game.world().tick.saturating_add(ticks);
+        while self.game.world().tick < end {
+            let report = self.director.step(&mut self.game, end);
             self.news.take(&self.game, report);
         }
     }

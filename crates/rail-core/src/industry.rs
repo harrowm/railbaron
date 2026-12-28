@@ -4,7 +4,7 @@
 use crate::defs::{Category, ResourceId};
 use crate::num::{BP, Money, mul_bp};
 use crate::pricing;
-use crate::world::{Batch, CompanyId, Event, Game, IndState, StationId};
+use crate::world::{Batch, CompanyId, Due, Event, Game, IndState, StationId};
 use alloc::vec::Vec;
 
 /// Units carried to or from a place in a year that count as being well served.
@@ -13,50 +13,69 @@ pub const WELL_SERVED: u32 = 200;
 const NEGLECT_YEARS: u8 = 3;
 
 impl Game {
-    /// One minute of work at every industry.
-    pub(crate) fn produce(&mut self) {
-        let year = self.year();
-        let defs = &self.defs;
-        for ind in &mut self.w.industries {
-            let Some(def) = defs.industries.get(usize::from(ind.kind)) else {
-                continue;
-            };
-            if def.intro_year > year {
-                continue;
-            }
-            let level = u32::from(ind.level);
-            if let IndState::Producing(left) = ind.state {
-                if left > 1 {
-                    ind.state = IndState::Producing(left - 1);
-                    continue;
-                }
-                for (stock, &(_, n)) in ind.output.iter_mut().zip(&def.outputs) {
-                    *stock += n * level;
-                    ind.produced_total += u64::from(n * level);
-                }
-            }
-            let cap = def.storage_cap * level;
-            let room = ind
-                .output
-                .iter()
-                .zip(&def.outputs)
-                .all(|(&s, &(_, n))| s + n * level <= cap);
-            let fed = ind
-                .input
-                .iter()
-                .zip(&def.inputs)
-                .all(|(&s, &(_, n))| s >= n * level);
-            ind.state = if !room {
-                IndState::OutputBlocked
-            } else if fed {
-                for (stock, &(_, n)) in ind.input.iter_mut().zip(&def.inputs) {
-                    *stock -= n * level;
-                }
-                IndState::Producing(def.cycle_ticks)
-            } else {
-                IndState::Starved
-            };
+    /// A works has finished its batch; it starts the next if there is stock and room.
+    pub(crate) fn finish_batch(&mut self, id: u32) {
+        let Some(ind) = self.w.industries.get_mut(id as usize) else {
+            return;
+        };
+        let Some(def) = self.defs.industries.get(usize::from(ind.kind)) else {
+            return;
+        };
+        let level = u32::from(ind.level);
+        for (stock, &(_, n)) in ind.output.iter_mut().zip(&def.outputs) {
+            *stock += n * level;
+            ind.produced_total += u64::from(n * level);
         }
+        ind.state = IndState::Starved;
+        self.start_works(id);
+    }
+
+    /// Looks again at every works that is standing idle.
+    pub(crate) fn poke_works(&mut self) {
+        let count = u32::try_from(self.w.industries.len()).unwrap_or(0);
+        for id in 0..count {
+            self.start_works(id);
+        }
+    }
+
+    fn start_works(&mut self, id: u32) {
+        let (year, now) = (self.year(), self.w.tick);
+        let Some(ind) = self.w.industries.get_mut(id as usize) else {
+            return;
+        };
+        if matches!(ind.state, IndState::Producing(_)) {
+            return;
+        }
+        let Some(def) = self.defs.industries.get(usize::from(ind.kind)) else {
+            return;
+        };
+        if def.intro_year > year {
+            return;
+        }
+        let level = u32::from(ind.level);
+        let cap = def.storage_cap * level;
+        let room = ind
+            .output
+            .iter()
+            .zip(&def.outputs)
+            .all(|(&s, &(_, n))| s + n * level <= cap);
+        let fed = ind
+            .input
+            .iter()
+            .zip(&def.inputs)
+            .all(|(&s, &(_, n))| s >= n * level);
+        ind.state = if !room {
+            IndState::OutputBlocked
+        } else if fed {
+            for (stock, &(_, n)) in ind.input.iter_mut().zip(&def.inputs) {
+                *stock -= n * level;
+            }
+            let done = now + u64::from(def.cycle_ticks.max(1));
+            self.w.queue.insert((done, Due::Works(id)));
+            IndState::Producing(done)
+        } else {
+            IndState::Starved
+        };
     }
 
     /// Splits `units` between stations in proportion to their service score; returns what was

@@ -127,8 +127,11 @@ fn run(o: &Options) -> Result<(), String> {
     let mut director = Director::new(&g, true);
     let mut delivered = 0u64;
     let mut meets = 0u64;
-    for tick in 1..=o.ticks {
-        for e in director.tick(&mut g).events {
+    let mut next_report = (o.every * TICKS_PER_YEAR).min(o.ticks);
+    while g.world().tick < o.ticks {
+        let events = director.step(&mut g, next_report).events;
+        let tick = g.world().tick;
+        for e in events {
             match e {
                 Event::Delivered { units, .. } => delivered += u64::from(units),
                 Event::StandoffStarted { .. } => meets += 1,
@@ -142,8 +145,9 @@ fn run(o: &Options) -> Result<(), String> {
                 _ => {}
             }
         }
-        if tick % (o.every * TICKS_PER_YEAR) == 0 || tick == o.ticks {
+        if tick == next_report {
             report(&g, delivered, o.routes);
+            next_report = (next_report + o.every * TICKS_PER_YEAR).min(o.ticks);
         }
     }
     let sidings = g.world().segments.iter().filter(|s| s.siding).count();
@@ -169,8 +173,8 @@ fn outcome(key: &str, ticks: u64, seed: u64) -> Option<Outcome> {
     if let (Some(me), Ok(style)) = (director.ais.first_mut(), u8::try_from(seed % 3)) {
         me.profile = Profile::by_index(style);
     }
-    for _ in 0..ticks {
-        director.tick(&mut g);
+    while g.world().tick < ticks {
+        director.step(&mut g, ticks);
     }
     let w = g.world();
     let others: Vec<i64> = (1u32..)

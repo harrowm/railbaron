@@ -1,12 +1,9 @@
 //! Who the rivals are and when each of them thinks.
 
-use rail_core::num::{Money, TICKS_PER_DAY};
+use rail_core::num::Money;
 use rail_core::sim::TickReport;
-use rail_core::world::{CompanyId, Game, TrainId};
+use rail_core::world::{CompanyId, Event, Game, TrainId};
 use std::collections::{BTreeMap, BTreeSet};
-
-/// Days between one company's decisions.
-const THINK_DAYS: u64 = 10;
 
 /// Temperament of a company.
 #[derive(Clone, Copy, Debug)]
@@ -126,21 +123,22 @@ impl Director {
         Self { ais }
     }
 
-    /// Lets whoever is due think, then advances the world one minute.
+    /// Advances the world one minute; a company whose turn has come then acts.
     pub fn tick(&mut self, game: &mut Game) -> TickReport {
-        let now = game.world().tick;
-        for ai in &mut self.ais {
-            let days = game
-                .world()
-                .companies
-                .get(ai.company as usize)
-                .map_or(0, |c| u64::from(c.handicap.think_days));
-            let period = if days == 0 { THINK_DAYS } else { days } * TICKS_PER_DAY;
-            // Staggered so that no two companies act in the same minute.
-            if now % period == u64::from(ai.company) * TICKS_PER_DAY {
-                ai.think(game);
+        let next = game.world().tick + 1;
+        self.step(game, next)
+    }
+
+    /// Jumps to the next minute at which anything happens, no further than `limit`.
+    pub fn step(&mut self, game: &mut Game, limit: u64) -> TickReport {
+        let report = game.step(limit);
+        for event in &report.events {
+            if let Event::TurnDue { company } = *event {
+                if let Some(ai) = self.ais.iter_mut().find(|a| a.company == company) {
+                    ai.think(game);
+                }
             }
         }
-        game.tick()
+        report
     }
 }
