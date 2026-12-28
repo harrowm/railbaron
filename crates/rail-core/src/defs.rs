@@ -282,8 +282,8 @@ pub struct Rules {
     pub downhill_grade_bp: i64,
     /// Crawl speed when the fuel is gone, mm/s.
     pub crawl_mms: i64,
-    /// Fuel price per megajoule of work.
-    pub fuel_price_per_mj: Money,
+    /// Fuel price per gigajoule of work.
+    pub fuel_price_per_gj: Money,
     /// Base standoff time in ticks.
     pub standoff_base: u32,
     /// Extra standoff tick per this many tonnes of the lighter train.

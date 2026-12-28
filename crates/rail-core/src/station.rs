@@ -250,8 +250,6 @@ impl Game {
     }
 
     /// Removes up to `max` units of a resource from a warehouse, oldest first.
-    // Trains call this from M4.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn take_cargo(
         &mut self,
         station: StationId,

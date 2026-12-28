@@ -16,6 +16,14 @@ impl Game {
             .ok_or(Reject::BadCompany)
     }
 
+    /// Takes money that is owed whether or not the company has it (running costs, fuel, upkeep).
+    pub(crate) fn charge(&mut self, c: CompanyId, amount: Money) {
+        if let Ok(co) = self.company_mut(c) {
+            co.cash = co.cash.saturating_sub(amount);
+            co.spend_year = co.spend_year.saturating_add(amount);
+        }
+    }
+
     /// Pays for something the company chooses to buy.
     pub(crate) fn spend(&mut self, c: CompanyId, amount: Money) -> Result<(), Reject> {
         let co = self.company_mut(c)?;
@@ -27,8 +35,6 @@ impl Game {
         Ok(())
     }
 
-    // Trains call this from M4.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn earn(&mut self, c: CompanyId, amount: Money) {
         if let Ok(co) = self.company_mut(c) {
             co.cash = co.cash.saturating_add(amount);

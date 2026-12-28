@@ -182,7 +182,7 @@ pub fn defs() -> Definitions {
             downhill_cap_mms: 8_000,
             downhill_grade_bp: 50,
             crawl_mms: 2_000,
-            fuel_price_per_mj: 1,
+            fuel_price_per_gj: 200,
             standoff_base: 60,
             standoff_tonnes_per_tick: 2,
             deadlock_ticks: 720,

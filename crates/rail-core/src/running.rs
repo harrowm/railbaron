@@ -1,15 +1,15 @@
 //! Working the line: moving trains, claiming blocks at signals, choosing a siding, head-on meets
 //! on unsignalled track and the watchdog that stops any wait being permanent (plan 5).
 
+use crate::num::{SUBSTEP_S, SUBSTEPS, mul_bp};
+use crate::physics::Drive;
 use crate::world::{
-    Event, Game, LoadMode, Loc, NodeId, NodeKind, SegmentId, StationId, Train, TrainId, TrainState,
+    Event, Game, Loc, NodeId, NodeKind, SegmentId, StationId, Train, TrainId, TrainState,
 };
 use alloc::vec::Vec;
 
 /// How often a train with nowhere to go looks again.
 const IDLE_RETRY: u64 = 60;
-/// Minutes at a platform (loading rules arrive with M4).
-const DWELL: u32 = 10;
 
 /// What a train may do at the end of the line it stands on.
 enum Entry {
@@ -29,6 +29,11 @@ impl Game {
         for id in ids {
             // The train is lifted out so that the others can be examined while it moves.
             if let Some(mut t) = self.w.trains.remove(&id) {
+                // Every engine with a schedule costs money to keep in steam.
+                if !t.orders.is_empty() {
+                    let cost = self.defs.locos.get(usize::from(t.loco));
+                    self.charge(t.owner, cost.map_or(0, |l| l.running_cost_per_tick));
+                }
                 self.run_train(id, &mut t);
                 self.w.trains.insert(id, t);
             }
@@ -55,14 +60,12 @@ impl Game {
             }
             TrainState::WaitingPlatform => self.arrive(id, t),
             TrainState::Loading { dwell } => {
-                let stay = match t.orders.get(t.order_idx).map(|o| o.mode) {
-                    Some(LoadMode::WaitTicks(n)) => n.max(DWELL),
-                    _ => DWELL,
-                };
-                if dwell < stay {
-                    t.state = TrainState::Loading { dwell: dwell + 1 };
-                } else {
+                if self.work_platform(t, dwell) {
                     self.depart(id, t);
+                } else {
+                    t.state = TrainState::Loading {
+                        dwell: dwell.saturating_add(1),
+                    };
                 }
             }
             TrainState::Standoff {
@@ -315,20 +318,33 @@ impl Game {
         });
     }
 
-    /// Speed the train may make on a segment (constant until the physics of M4).
-    fn line_speed(&self, t: &Train, seg: SegmentId) -> i64 {
-        let engine = self
-            .defs
-            .locos
-            .get(usize::from(t.loco))
-            .map_or(0, |l| l.max_speed_mms);
-        let track = self
-            .w
-            .segments
-            .get(seg as usize)
-            .and_then(|s| self.defs.tiers.get(usize::from(s.tier)))
-            .map_or(0, |tier| tier.max_speed_mms);
-        engine.min(track)
+    /// The forces on a train on a segment, run in the given direction.
+    #[must_use]
+    pub fn drive(&self, t: &Train, seg: SegmentId, forward: bool) -> Option<Drive> {
+        let s = self.w.segments.get(seg as usize)?;
+        let loco = self.defs.locos.get(usize::from(t.loco))?;
+        let tier = self.defs.tiers.get(usize::from(s.tier))?;
+        let rules = &self.defs.rules;
+        let fitted = self.fitted(t);
+        let grade_bp = if forward { s.grade_bp } else { -s.grade_bp };
+        let mut limit = loco.max_speed_mms.min(tier.max_speed_mms);
+        if grade_bp < -rules.downhill_grade_bp && !fitted.brakes {
+            limit = limit.min(rules.downhill_cap_mms);
+        }
+        if t.fuel_mj <= 0 {
+            limit = limit.min(rules.crawl_mms);
+        }
+        let drive = Drive {
+            mass_kg: self.train_mass_kg(t),
+            te_n: loco.te_n,
+            power_w: loco.power_w,
+            wagons: i64::try_from(t.wagons.len()).unwrap_or(0),
+            grade_bp,
+            roll_n_per_t: rules.c_roll_n_per_t,
+            air_x100: rules.c_air_x100,
+            limit_mms: limit,
+        };
+        Some(drive.scaled(fitted.power_bp, fitted.roll_bp, fitted.drag_bp))
     }
 
     fn advance(&mut self, id: TrainId, t: &mut Train) {
@@ -340,12 +356,35 @@ impl Game {
         else {
             return;
         };
+        let Some(drive) = self.drive(t, seg, forward) else {
+            return;
+        };
         let Some(s) = self.w.segments.get(seg as usize) else {
             return;
         };
         let (len_mm, end) = (s.len_m * 1_000, if forward { s.b } else { s.a });
-        t.v_mms = self.line_speed(t, seg);
-        let pos = pos_mm.saturating_add(t.v_mms * 60);
+        let fuel_bp = self.fitted(t).fuel_bp;
+        let mut pos = pos_mm;
+        for _ in 0..SUBSTEPS {
+            let (mut v, pull) = drive.step(t.v_mms);
+            if v == 0 && drive.stalls() {
+                // Banked up the hill at a crawl so that no train is stranded for ever.
+                v = self.defs.rules.crawl_mms / 4;
+                if t.v_mms == 0 {
+                    self.events.push(Event::Stalled { train: id });
+                }
+            }
+            t.v_mms = v;
+            pos = pos.saturating_add(v * SUBSTEP_S);
+            t.work_j = t
+                .work_j
+                .saturating_add(mul_bp(pull * (v * SUBSTEP_S / 1_000), fuel_bp));
+            if pos >= len_mm {
+                break;
+            }
+        }
+        t.fuel_mj = (t.fuel_mj - t.work_j / 1_000_000).max(0);
+        t.work_j %= 1_000_000;
         if pos < len_mm {
             t.loc = Loc::OnSegment {
                 seg,
@@ -358,6 +397,46 @@ impl Game {
         t.loc = Loc::AtNode(end);
         if t.path.first() == Some(&end) {
             t.path.remove(0);
+        }
+    }
+
+    /// Fills the bunker and tank at a station and charges for it.
+    fn refuel(&mut self, t: &mut Train) {
+        let cap = self
+            .defs
+            .locos
+            .get(usize::from(t.loco))
+            .map_or(0, |l| l.fuel_cap_mj);
+        let added = (cap - t.fuel_mj).max(0);
+        t.fuel_mj = cap;
+        let price = added.saturating_mul(self.defs.rules.fuel_price_per_gj) / 1_000;
+        self.charge(t.owner, price);
+    }
+
+    /// Daily: unreliable engines may fail on the road.
+    pub(crate) fn breakdowns(&mut self) {
+        let mut at_risk = Vec::new();
+        for (&id, t) in &self.w.trains {
+            if t.state == TrainState::Moving {
+                let base = self
+                    .defs
+                    .locos
+                    .get(usize::from(t.loco))
+                    .map_or(100, |l| l.reliability);
+                let risk = (100 - base - self.fitted(t).reliability_add).max(0);
+                at_risk.push((id, u64::try_from(risk).unwrap_or(0) * 5));
+            }
+        }
+        for (id, risk) in at_risk {
+            if self.rng.below(10_000) >= risk {
+                continue;
+            }
+            let ticks = 120 + u32::try_from(self.rng.below(480)).unwrap_or(0);
+            if let Some(t) = self.w.trains.get_mut(&id) {
+                t.state = TrainState::BrokenDown { remaining: ticks };
+                t.v_mms = 0;
+                self.events.push(Event::TrainBrokeDown { train: id, ticks });
+            }
         }
     }
 
@@ -381,7 +460,9 @@ impl Game {
         }
         st.docked.push(id);
         st.visits += 1;
+        t.progress = 0;
         t.state = TrainState::Loading { dwell: 0 };
+        self.refuel(t);
         self.events.push(Event::Arrived { train: id, station });
     }
 

@@ -7,8 +7,8 @@ use crate::pricing;
 use crate::world::{Batch, CompanyId, Event, Game, IndState, StationId};
 use alloc::vec::Vec;
 
-/// Services in a year that count as being well served.
-pub const WELL_SERVED: u32 = 12;
+/// Units carried to or from a place in a year that count as being well served.
+pub const WELL_SERVED: u32 = 200;
 /// Years without any service before an industry shrinks.
 const NEGLECT_YEARS: u8 = 3;
 
@@ -186,8 +186,6 @@ impl Game {
     }
 
     /// Sells a batch at a station; returns the units taken and the payment made to the carrier.
-    // Trains call this from M4.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn deliver(
         &mut self,
         company: CompanyId,
@@ -231,7 +229,7 @@ impl Game {
                     let n = left.min(cap.saturating_sub(*have));
                     *have += n;
                     left -= n;
-                    ind.served += u32::from(n > 0);
+                    ind.served = ind.served.saturating_add(n);
                 }
             }
         }
@@ -241,7 +239,7 @@ impl Game {
                 .first()
                 .and_then(|&c| self.w.cities.get_mut(c as usize))
             {
-                city.served += 1;
+                city.served = city.served.saturating_add(left);
                 let pop = city.pop;
                 let slot = city.saturation.iter().position(|s| s.0 == batch.res);
                 let slot = slot.unwrap_or_else(|| {

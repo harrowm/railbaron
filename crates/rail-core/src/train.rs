@@ -1,11 +1,41 @@
 //! The fleet: buying and selling engines and wagons and giving them their schedules (plan 3.8).
 
-use crate::defs::{LocoDef, LocoId, WagonClass};
-use crate::num::Money;
+use crate::defs::{LocoDef, LocoId, Traction, UpgradeId, WagonClass};
+use crate::num::{BP, Money, mul_bp};
 use crate::world::{
     CompanyId, Game, Loc, Order, Reject, StationId, Train, TrainId, TrainState, Wagon,
 };
 use alloc::vec::Vec;
+
+/// Multipliers from a train's upgrades (10 000 = no change).
+#[derive(Clone, Copy, Debug)]
+pub struct Fitted {
+    /// Power.
+    pub power_bp: i64,
+    /// Fuel burnt per unit of work.
+    pub fuel_bp: i64,
+    /// Air drag.
+    pub drag_bp: i64,
+    /// Rolling resistance.
+    pub roll_bp: i64,
+    /// Reliability points added.
+    pub reliability_add: i64,
+    /// Continuous brakes fitted.
+    pub brakes: bool,
+}
+
+impl Default for Fitted {
+    fn default() -> Self {
+        Self {
+            power_bp: BP,
+            fuel_bp: BP,
+            drag_bp: BP,
+            roll_bp: BP,
+            reliability_add: 0,
+            brakes: false,
+        }
+    }
+}
 
 /// Longest schedule a train may be given.
 pub const MAX_ORDERS: usize = 16;
@@ -105,6 +135,8 @@ impl Game {
                 fuel_mj,
                 wait_ticks: 0,
                 earned: 0,
+                progress: 0,
+                work_j: 0,
             },
         );
         Ok(())
@@ -172,6 +204,56 @@ impl Game {
             co.cash = co.cash.saturating_add(refund);
         }
         Ok(())
+    }
+
+    pub(crate) fn cmd_upgrade_train(
+        &mut self,
+        c: CompanyId,
+        id: TrainId,
+        upgrade: UpgradeId,
+    ) -> Result<(), Reject> {
+        let t = self.own_train(c, id)?;
+        let up = self
+            .defs
+            .upgrades
+            .get(usize::from(upgrade))
+            .ok_or(Reject::NoSuchThing)?;
+        let steam =
+            self.defs.locos.get(usize::from(t.loco)).map(|l| l.traction) == Some(Traction::Steam);
+        if up.intro_year > self.year()
+            || !up.regions.overlaps(self.region)
+            || up.steam_only && !steam
+        {
+            return Err(Reject::NotAvailable);
+        }
+        let bit = 1u32
+            .checked_shl(u32::from(upgrade))
+            .ok_or(Reject::NoSuchThing)?;
+        if t.upgrades & bit != 0 {
+            return Err(Reject::AlreadyDone);
+        }
+        self.spend(c, up.cost)?;
+        if let Some(t) = self.w.trains.get_mut(&id) {
+            t.upgrades |= bit;
+        }
+        Ok(())
+    }
+
+    /// The combined effect of the upgrades fitted to a train.
+    #[must_use]
+    pub fn fitted(&self, t: &Train) -> Fitted {
+        let mut f = Fitted::default();
+        for (i, up) in (0u32..32).zip(&self.defs.upgrades) {
+            if t.upgrades & (1 << i) != 0 {
+                f.power_bp = mul_bp(f.power_bp, up.power_bp);
+                f.fuel_bp = mul_bp(f.fuel_bp, up.fuel_bp);
+                f.drag_bp = mul_bp(f.drag_bp, up.drag_bp);
+                f.roll_bp = mul_bp(f.roll_bp, up.roll_bp);
+                f.reliability_add += up.reliability_add;
+                f.brakes |= up.brakes;
+            }
+        }
+        f
     }
 
     pub(crate) fn leave_platform(&mut self, id: TrainId) {

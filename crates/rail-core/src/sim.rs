@@ -107,6 +107,7 @@ impl Game {
                 wagons,
             } => self.cmd_buy_train(c, *station, *loco, wagons),
             Command::SetOrders { train, orders } => self.cmd_set_orders(c, *train, orders),
+            Command::UpgradeTrain { train, upgrade } => self.cmd_upgrade_train(c, *train, *upgrade),
             Command::SellTrain { train } => self.cmd_sell_train(c, *train),
             Command::BuildStation { tile, class } => self.cmd_build_station(c, *tile, *class),
             Command::UpgradeStation { station, class } => {
@@ -115,12 +116,12 @@ impl Game {
             Command::TakeLoan { amount } => self.cmd_take_loan(c, *amount),
             Command::RepayLoan { amount } => self.cmd_repay_loan(c, *amount),
             Command::SetTariff { bp } => self.cmd_set_tariff(c, *bp),
-            _ => Err(Reject::NotAvailable),
         }
     }
 
     fn daily(&mut self) {
         self.town_day();
+        self.breakdowns();
     }
 
     fn yearly(&mut self) {

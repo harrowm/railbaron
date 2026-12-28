@@ -213,6 +213,11 @@ pub enum Event {
         /// Where.
         station: StationId,
     },
+    /// An engine could not take its train up a grade and crawls for want of power.
+    Stalled {
+        /// Which.
+        train: TrainId,
+    },
     /// A dated headline.
     Milestone {
         /// Year.
@@ -569,6 +574,10 @@ pub struct Train {
     pub wait_ticks: u32,
     /// Revenue earned.
     pub earned: Money,
+    /// Part of a unit loaded so far, basis points.
+    pub progress: i64,
+    /// Work done since the last whole megajoule was drawn from the bunker, joules.
+    pub work_j: i64,
 }
 
 /// All mutable simulation state.
@@ -885,6 +894,8 @@ impl Game {
             h.write_i64(t.v_mms);
             h.write_i64(t.fuel_mj);
             h.write_i64(t.earned);
+            h.write_i64(t.progress);
+            h.write_i64(t.work_j);
             match t.loc {
                 Loc::AtNode(n) => h.write_u64(u64::from(n)),
                 Loc::OnSegment {
@@ -917,7 +928,7 @@ mod tests {
             downhill_cap_mms: 0,
             downhill_grade_bp: 0,
             crawl_mms: 0,
-            fuel_price_per_mj: 0,
+            fuel_price_per_gj: 0,
             standoff_base: 0,
             standoff_tonnes_per_tick: 1,
             deadlock_ticks: 0,
@@ -1013,6 +1024,8 @@ mod tests {
             fuel_mj: 6,
             wait_ticks: 0,
             earned: 7,
+            progress: 0,
+            work_j: 0,
         };
         g.w.trains.insert(1, train);
         let view = g.snapshot().trains.remove(0);
