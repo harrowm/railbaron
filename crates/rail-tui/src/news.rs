@@ -62,6 +62,11 @@ impl News {
         }
     }
 
+    /// The most recent headline not yet reported.
+    pub(crate) fn latest(&self) -> &str {
+        self.headlines.last().map_or("", String::as_str)
+    }
+
     /// The news in words; it is then forgotten.
     pub(crate) fn digest(&mut self, app: &App) -> String {
         let mut out = String::new();

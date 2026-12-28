@@ -192,6 +192,19 @@ fn the_clock_runs_while_the_player_thinks_at_harder_levels() {
     assert_eq!(tick(&rising), 144, "a tenth of a day in one second");
     let news = rising.pass_time(second * 30).unwrap();
     assert!(news.contains("3 day(s) pass"), "{news}");
+    let before = tick(&rising);
+    assert!(rising.run_clock(second, second));
+    assert_eq!(tick(&rising), before + 144);
+    let status = rising.status_line(true);
+    assert!(
+        status.contains("day") && status.chars().count() < 80,
+        "{status}"
+    );
+    assert!(
+        !rising.run_clock(second, second * 100_000),
+        "left alone too long"
+    );
+    assert!(rising.status_line(false).contains("stopped"));
     ask(&mut rising, "pause");
     assert!(rising.pass_time(second * 60).is_none());
     assert_eq!(rising.seconds_per_day(), None);

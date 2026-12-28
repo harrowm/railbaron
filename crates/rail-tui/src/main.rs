@@ -2,8 +2,10 @@
 //! library so that whole sessions can be tested.
 
 use rail_tui::App;
-use std::io::{BufRead, Write};
+use std::io::{BufRead, IsTerminal, Write};
 use std::process::ExitCode;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
 
 const USAGE: &str = "usage: railbaron [--scenario england|usa] [--level level|rising|steep|summit] [--seed N] [--plain] [--no-log]";
 
@@ -51,26 +53,48 @@ fn main() -> ExitCode {
             Err(e) => eprintln!("this game is not being logged: {e}"),
         }
     }
-    let mut lines = std::io::stdin().lock().lines();
+    // A thread does the waiting for the keyboard so that the clock can go on meanwhile.
+    let live = colour && std::io::stdin().is_terminal() && out.is_terminal();
+    let (send, lines) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines() {
+            let Ok(line) = line else { break };
+            if send.send(line).is_err() {
+                break;
+            }
+        }
+    });
     // A closed pipe simply ends the game.
     if writeln!(out, "{}", app.welcome()).is_err() {
         return ExitCode::SUCCESS;
     }
     while !app.finished() {
-        if write!(out, "{}", app.prompt())
-            .and_then(|()| out.flush())
-            .is_err()
-        {
+        // On a terminal with the clock running, a status line above the prompt ticks along.
+        let ticking = live && app.seconds_per_day().is_some();
+        let prompt = if ticking {
+            format!("{}\n> ", app.status_line(true))
+        } else {
+            app.prompt()
+        };
+        if write!(out, "{prompt}").and_then(|()| out.flush()).is_err() {
             break;
         }
-        let asked = std::time::Instant::now();
-        let Some(Ok(line)) = lines.next() else { break };
-        // The world does not wait: time has passed while the player was typing.
-        if let Some(news) = app.pass_time(asked.elapsed()) {
-            if writeln!(out, "{news}").is_err() {
+        let line = if ticking {
+            let Some(line) = wait_while_running(&mut app, &lines, &mut out) else {
                 break;
+            };
+            line
+        } else {
+            let asked = Instant::now();
+            let Ok(line) = lines.recv() else { break };
+            // The world does not wait: time has passed while the player was typing.
+            if let Some(news) = app.pass_time(asked.elapsed()) {
+                if writeln!(out, "{news}").is_err() {
+                    break;
+                }
             }
-        }
+            line
+        };
         if let Some((days, frames)) = app.watch_request(&line) {
             for _ in 0..frames {
                 let frame = app.watch_frame(days, frames);
@@ -86,4 +110,31 @@ fn main() -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+/// Keeps the clock and the status line going until a command is typed; `None` at end of input.
+fn wait_while_running(
+    app: &mut App,
+    lines: &Receiver<String>,
+    out: &mut impl Write,
+) -> Option<String> {
+    let started = Instant::now();
+    let mut last = started;
+    loop {
+        match lines.recv_timeout(Duration::from_millis(500)) {
+            Ok(line) => return Some(line),
+            Err(RecvTimeoutError::Disconnected) => return None,
+            Err(RecvTimeoutError::Timeout) => {
+                let now = Instant::now();
+                let running = app.run_clock(now - last, now - started);
+                last = now;
+                // Save the cursor, rewrite the line above, and put the cursor back, so that a
+                // half-typed command is left alone.
+                let status = app.status_line(running);
+                write!(out, "\x1b7\x1b[1A\r\x1b[2K{status}\x1b8")
+                    .and_then(|()| out.flush())
+                    .ok()?;
+            }
+        }
+    }
 }

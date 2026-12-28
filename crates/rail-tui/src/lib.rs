@@ -114,14 +114,56 @@ impl App {
         (!self.paused).then_some(seconds)
     }
 
+    fn clock_ticks(&self, elapsed: std::time::Duration) -> Option<u64> {
+        let per_day = u128::from(self.seconds_per_day()?) * 1_000;
+        let ticks = elapsed.as_millis() * u128::from(TICKS_PER_DAY) / per_day;
+        Some(
+            u64::try_from(ticks)
+                .unwrap_or(u64::MAX)
+                .min(MAX_IDLE_DAYS * TICKS_PER_DAY),
+        )
+    }
+
+    /// Runs the clock on screen while the player is at the prompt. False once it has stood idle
+    /// for as long as it will run alone, or when it is stopped.
+    pub fn run_clock(&mut self, elapsed: std::time::Duration, idle: std::time::Duration) -> bool {
+        let Some(ticks) = self.clock_ticks(elapsed) else {
+            return false;
+        };
+        if self.clock_ticks(idle) >= Some(MAX_IDLE_DAYS * TICKS_PER_DAY) {
+            return false;
+        }
+        self.advance(ticks);
+        self.write_journal();
+        true
+    }
+
+    /// One line, under eighty columns: the date, money, trains and the latest headline.
+    #[must_use]
+    pub fn status_line(&self, running: bool) -> String {
+        let w = self.game.world();
+        let cash = w.companies.first().map_or(0, |c| c.cash);
+        let trains = w.trains.values().filter(|t| t.owner == ME).count();
+        let line = format!(
+            "{} day {:>3} {:02}:00  cash {}  worth {}  trains {trains}  {}",
+            self.game.year(),
+            self.game.day_of_year() + 1,
+            w.tick % TICKS_PER_DAY / (TICKS_PER_DAY / 24),
+            self.money(cash),
+            self.money(self.game.net_worth(ME)),
+            if !running {
+                "[clock stopped]"
+            } else {
+                self.news.latest()
+            },
+        );
+        line.chars().take(79).collect()
+    }
+
     /// Lets the game run for the time the player spent before giving a command, and reports what
     /// happened if a day or more went by.
     pub fn pass_time(&mut self, thought: std::time::Duration) -> Option<String> {
-        let per_day = u128::from(self.seconds_per_day()?) * 1_000;
-        let ticks = thought.as_millis() * u128::from(TICKS_PER_DAY) / per_day;
-        let ticks = u64::try_from(ticks)
-            .unwrap_or(u64::MAX)
-            .min(MAX_IDLE_DAYS * TICKS_PER_DAY);
+        let ticks = self.clock_ticks(thought)?;
         if ticks < TICKS_PER_DAY {
             self.advance(ticks);
             self.write_journal();
