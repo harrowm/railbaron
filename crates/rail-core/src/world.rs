@@ -95,6 +95,18 @@ pub enum Command {
         /// The station.
         station: StationId,
     },
+    /// Lay a second track beside a stretch; each then carries one direction only.
+    DoubleTrack {
+        /// The segment.
+        segment: SegmentId,
+    },
+    /// Restrict running on a stretch to one direction, or lift the restriction.
+    SetDirection {
+        /// The segment.
+        segment: SegmentId,
+        /// The end trains run towards, or `None` for both ways.
+        toward: Option<NodeId>,
+    },
     /// Turn a node into a signal.
     PlaceSignal {
         /// The node.
@@ -368,10 +380,24 @@ pub struct Segment {
     pub tier: u8,
     /// Built as a passing siding.
     pub siding: bool,
+    /// Permitted running: 0 both ways, 1 only from `a` to `b`, -1 only from `b` to `a`.
+    pub dir: i8,
     /// Owner.
     pub owner: CompanyId,
     /// Signal block, set by the compiler.
     pub block: BlockId,
+}
+
+impl Segment {
+    /// True if a train may set out along this segment from the given end.
+    #[must_use]
+    pub const fn runs_from(&self, node: NodeId) -> bool {
+        match self.dir {
+            0 => true,
+            1 => self.a == node,
+            _ => self.b == node,
+        }
+    }
 }
 
 /// Cargo of one kind from one origin.
@@ -894,6 +920,9 @@ impl Game {
             h.write_u64(u64::from(s.b));
             h.write_i64(s.len_m);
             h.write_u64(u64::from(s.block));
+            h.write_u64(u64::from(s.tier));
+            h.write_u64(u64::from(s.owner));
+            h.write_i64(i64::from(s.dir));
         }
         for s in &self.w.stations {
             h.write_u64(u64::from(s.class));
@@ -956,6 +985,7 @@ mod tests {
             deadlock_ticks: 0,
             max_grade_bp: 0,
             bridge_bp: 0,
+            tunnel_bp: 0,
             earthwork_div: 1,
             max_loan: 0,
             loan_rate_bp: 0,
@@ -1015,6 +1045,7 @@ mod tests {
             len_m: 1_000,
             grade_bp: 0,
             tier: 0,
+            dir: 0,
             siding: false,
             owner: 0,
             block: 0,

@@ -407,3 +407,99 @@ fn an_engine_too_heavy_for_the_rail_is_refused_until_it_is_relaid() {
     g.submit(0, relay).unwrap();
     g.submit(0, set).unwrap();
 }
+
+/// Two stations and `n` trains shuttling between them for a while.
+fn shuttle(g: &mut Game, n: usize) -> (Vec<u32>, Vec<(u32, u32)>) {
+    for _ in 0..n {
+        add_train(g, 0, &[0, 1], 2);
+        run(g, 1);
+    }
+    run(g, 20)
+}
+
+#[test]
+fn double_track_ends_head_on_meets() {
+    let mut g = line();
+    g.submit(0, Command::DoubleTrack { segment: 0 }).unwrap();
+    assert_eq!(g.twin(0), Some(1));
+    assert_ne!(g.world().segments[0].block, g.world().segments[1].block);
+    assert_eq!(
+        g.submit(0, Command::DoubleTrack { segment: 0 }),
+        Err(Reject::AlreadyBuilt)
+    );
+    assert_eq!(
+        g.submit(0, Command::BuildSiding { segment: 0 }),
+        Err(Reject::AlreadyBuilt)
+    );
+    let (arrivals, meets) = shuttle(&mut g, 3);
+    assert_eq!(meets, []);
+    assert!(arrivals.len() > 6);
+}
+
+#[test]
+fn a_one_way_line_cannot_be_worked_both_ways() {
+    let mut g = line();
+    let end = g.world().segments[0].b;
+    let one = |toward| Command::SetDirection { segment: 0, toward };
+    assert_eq!(g.submit(0, one(Some(999))), Err(Reject::NoSuchThing));
+    g.submit(0, one(Some(end))).unwrap();
+    let start = g.world().segments[0].a;
+    assert!(g.find_path(0, start, end).is_some());
+    assert!(g.find_path(0, end, start).is_none());
+    let save = g.save("test").to_text();
+    let loaded = rail_core::replay::SaveGame::from_text(&save).unwrap();
+    let again = Game::replay(defs(), &scenario(), &loaded).unwrap();
+    assert_eq!(again.state_hash(), g.state_hash());
+    g.submit(0, one(None)).unwrap();
+    assert!(g.find_path(0, end, start).is_some());
+}
+
+#[test]
+fn a_following_train_never_overtakes_on_the_line() {
+    let mut g = line();
+    let first = add_train(&mut g, 0, &[0, 1], 6);
+    for _ in 0..200 {
+        g.tick();
+    }
+    let second = add_train(&mut g, 0, &[0, 1], 1);
+    let (mut before, mut together) = (None, 0);
+    for _ in 0..600 {
+        g.tick();
+        let at = |id| match g.world().trains[&id].loc {
+            rail_core::world::Loc::OnSegment {
+                seg,
+                forward: true,
+                pos_mm,
+            } => Some((seg, pos_mm)),
+            _ => None,
+        };
+        let now = match (at(first), at(second)) {
+            (Some(a), Some(b)) if a.0 == b.0 => Some(a.1 > b.1),
+            _ => None,
+        };
+        if let (Some(was), Some(is)) = (before, now) {
+            together += 1;
+            assert_eq!(was, is, "one train passed through the other");
+        }
+        before = now;
+    }
+    assert!(together > 0);
+}
+
+#[test]
+fn hills_are_tunnelled_when_the_rules_allow_and_the_ends_are_level() {
+    // A wall of hill between two low places.
+    let sc = scenario_with(|x, _| if (10..14).contains(&x) { 600 } else { 0 });
+    let g = Game::new(defs(), &sc, 1);
+    assert_eq!(
+        g.estimate_track((2, 5), (26, 5), 0).map(|e| e.tunnel),
+        Err(Reject::TooSteep)
+    );
+    let mut d = defs();
+    d.rules.tunnel_bp = 50_000;
+    let g = Game::new(d, &sc, 1);
+    let bored = g.estimate_track((2, 5), (26, 5), 0).unwrap();
+    assert!(bored.tunnel);
+    let flat = g.estimate_track((2, 5), (9, 5), 0).unwrap();
+    assert!(bored.cost > flat.cost * 8);
+}

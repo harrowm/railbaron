@@ -300,6 +300,8 @@ pub struct Rules {
     pub max_grade_bp: i64,
     /// Bridge cost multiplier for water crossings, basis points.
     pub bridge_bp: i64,
+    /// Price of bored track as a share of open line, basis points; 0 forbids tunnels.
+    pub tunnel_bp: i64,
     /// Earthwork: metres of ascent per this many pence per km of tier cost, divisor.
     pub earthwork_div: i64,
     /// Most a company may borrow.

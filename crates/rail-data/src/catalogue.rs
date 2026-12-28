@@ -288,6 +288,7 @@ pub fn definitions(region: Regions) -> Definitions {
             deadlock_ticks: 720,
             max_grade_bp: if usa { 250 } else { 220 },
             bridge_bp: 40_000,
+            tunnel_bp: 60_000,
             earthwork_div: 25,
             max_loan: 60_000_000,
             loan_rate_bp: 500,

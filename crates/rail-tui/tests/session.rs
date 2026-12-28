@@ -137,6 +137,30 @@ fn track_can_be_relaid_and_pulled_up() {
 }
 
 #[test]
+fn a_line_can_be_doubled_and_signalled() {
+    let mut app = App::new("england", 1, false).unwrap();
+    ask(&mut app, "line \"Wigan Pits\" Manchester");
+    ask(&mut app, "yes");
+    assert!(ask(&mut app, "oneway wigan manchester").contains("only one track"));
+    let doubled = ask(&mut app, "double wigan manchester");
+    assert!(doubled.contains("doubled"), "{doubled}");
+    assert!(ask(&mut app, "double wigan manchester").contains("already"));
+    let set = ask(&mut app, "oneway wigan manchester");
+    assert!(set.contains("one direction"), "{set}");
+    let laid = ask(&mut app, "track 30 60 33 60");
+    assert!(laid.contains("km laid"), "{laid}");
+    for bad in [
+        "double",
+        "track 1",
+        "track 30 60 33 60",
+        "track 0 0 0 0 paper",
+    ] {
+        assert!(!app.execute(bad).is_empty());
+    }
+    ask(&mut app, "map");
+}
+
+#[test]
 fn an_unknown_scenario_is_refused() {
     assert!(App::new("mars", 1, false).is_none());
 }

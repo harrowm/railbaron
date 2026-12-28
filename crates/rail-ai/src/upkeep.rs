@@ -41,6 +41,26 @@ impl Ai {
         }
     }
 
+    /// Doubles a stretch where trains go on meeting and there is money to spend.
+    pub(crate) fn widen(&self, game: &mut Game) {
+        let w = game.world();
+        let worst = w
+            .congestion
+            .iter()
+            .filter(|&(&id, &n)| {
+                let mine = w
+                    .segments
+                    .get(id as usize)
+                    .is_some_and(|s| s.owner == self.company);
+                mine && n >= self.profile.siding_after * 6 && game.twin(id).is_none()
+            })
+            .max_by_key(|&(_, &n)| n)
+            .map(|(&id, _)| id);
+        if let Some(segment) = worst.filter(|_| self.spare(game) > 20_000_000) {
+            let _ = game.submit(self.company, Command::DoubleTrack { segment });
+        }
+    }
+
     fn spare(&self, game: &Game) -> i64 {
         game.world()
             .companies

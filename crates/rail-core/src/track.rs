@@ -32,6 +32,8 @@ pub struct TrackEstimate {
     pub cost: Money,
     /// Grade from start to end, basis points.
     pub grade_bp: i64,
+    /// Hills on the way are bored through.
+    pub tunnel: bool,
 }
 
 impl Game {
@@ -183,6 +185,7 @@ impl Game {
         let mut water = 0i64;
         let mut span = 0i64;
         let mut ascent = 0i64;
+        let mut bored = false;
         let mut last_tile = from;
         let mut last_h = t.height(from.0, from.1);
         for i in 0..=n {
@@ -203,9 +206,7 @@ impl Game {
                 let h = t.height(tx, ty);
                 let dh = (h - last_h).abs();
                 ascent += dh;
-                if dh * BP / tile > rules.max_grade_bp {
-                    return Err(Reject::TooSteep);
-                }
+                bored |= dh * BP / tile > rules.max_grade_bp;
                 last_tile = (tx, ty);
                 last_h = h;
             }
@@ -214,10 +215,21 @@ impl Game {
         let bridge = mul_bp(water * step_len * tdef.cost_per_km / 1000, rules.bridge_bp);
         let earth = ascent * tdef.cost_per_km / rules.earthwork_div.max(1);
         let rise = t.height(to.0, to.1) - t.height(from.0, from.1);
+        let grade_bp = rise * BP / len_m;
+        if bored && (rules.tunnel_bp <= 0 || grade_bp.abs() > rules.max_grade_bp) {
+            return Err(Reject::TooSteep);
+        }
+        // A tunnel runs evenly from mouth to mouth, so there is no earthwork to pay for.
+        let cost = if bored {
+            mul_bp(base, rules.tunnel_bp) + bridge
+        } else {
+            base + bridge + earth
+        };
         Ok(TrackEstimate {
             len_m,
-            cost: base + bridge + earth,
-            grade_bp: rise * BP / len_m,
+            cost,
+            grade_bp,
+            tunnel: bored,
         })
     }
 
@@ -266,10 +278,83 @@ impl Game {
             len_m: est.len_m,
             grade_bp: est.grade_bp,
             tier,
+            dir: 0,
             siding: false,
             owner: c,
             block: 0,
         });
+        self.compile_blocks();
+        Ok(())
+    }
+
+    /// Another of the owner's tracks between the same two points.
+    #[must_use]
+    pub fn twin(&self, seg: SegmentId) -> Option<SegmentId> {
+        let s = self.w.segments.get(seg as usize)?;
+        self.w
+            .node_adj
+            .get(s.a as usize)?
+            .iter()
+            .copied()
+            .find(|&o| {
+                o != seg
+                    && self.w.segments.get(o as usize).is_some_and(|x| {
+                        x.owner == s.owner && [(s.a, s.b), (s.b, s.a)].contains(&(x.a, x.b))
+                    })
+            })
+    }
+
+    pub(crate) fn cmd_double_track(&mut self, c: CompanyId, seg: SegmentId) -> Result<(), Reject> {
+        let s = self.own_segment(c, seg)?;
+        if self.twin(seg).is_some() {
+            return Err(Reject::AlreadyBuilt);
+        }
+        if self
+            .w
+            .on_seg
+            .get(seg as usize)
+            .is_some_and(|v| !v.is_empty())
+        {
+            return Err(Reject::Busy);
+        }
+        let per_km = self
+            .defs
+            .tiers
+            .get(usize::from(s.tier))
+            .map_or(0, |t| t.cost_per_km);
+        self.spend(c, s.len_m.saturating_mul(per_km) / 1_000 * 4 / 5)?;
+        if let Some(orig) = self.w.segments.get_mut(seg as usize) {
+            orig.dir = 1;
+        }
+        self.push_segment(Segment { dir: -1, ..s });
+        self.compile_blocks();
+        Ok(())
+    }
+
+    pub(crate) fn cmd_set_direction(
+        &mut self,
+        c: CompanyId,
+        seg: SegmentId,
+        toward: Option<NodeId>,
+    ) -> Result<(), Reject> {
+        let s = self.own_segment(c, seg)?;
+        let dir = match toward {
+            None => 0,
+            Some(n) if n == s.b => 1,
+            Some(n) if n == s.a => -1,
+            Some(_) => return Err(Reject::NoSuchThing),
+        };
+        if self
+            .w
+            .on_seg
+            .get(seg as usize)
+            .is_some_and(|v| !v.is_empty())
+        {
+            return Err(Reject::Busy);
+        }
+        if let Some(s) = self.w.segments.get_mut(seg as usize) {
+            s.dir = dir;
+        }
         self.compile_blocks();
         Ok(())
     }
@@ -311,6 +396,9 @@ impl Game {
         }
         if s.len_m < 3_000 {
             return Err(Reject::TooShort);
+        }
+        if self.twin(seg).is_some() {
+            return Err(Reject::AlreadyBuilt);
         }
         if self
             .w
@@ -374,6 +462,7 @@ impl Game {
             grade_bp: s.grade_bp,
             tier: s.tier,
             siding,
+            dir: s.dir,
             owner: c,
             block: 0,
         };
@@ -383,6 +472,23 @@ impl Game {
         self.push_segment(mk(n2, s.b, third, false));
         self.compile_blocks();
         Ok(())
+    }
+
+    /// True if a train could run through a node from one segment to the other, in either order.
+    /// The up and down lines of a double track never do.
+    fn continues(&self, node: usize, x: u32, y: u32) -> bool {
+        let (Some(x), Some(y)) = (
+            self.w.segments.get(x as usize),
+            self.w.segments.get(y as usize),
+        ) else {
+            return false;
+        };
+        if x.dir == 0 || y.dir == 0 {
+            return true;
+        }
+        let arrives = |s: &Segment| (s.dir == 1) == (s.b as usize == node);
+        let parallel = [(x.a, x.b), (x.b, x.a)].contains(&(y.a, y.b));
+        arrives(x) != arrives(y) && !parallel
     }
 
     /// Groups segments into signal blocks and rebuilds the occupancy counts.
@@ -399,7 +505,7 @@ impl Game {
             let owner = |s: u32| self.w.segments.get(s as usize).map(|sg| sg.owner);
             for (k, &first) in adj.iter().enumerate() {
                 for &other in adj.iter().skip(k + 1) {
-                    if owner(first) != owner(other) {
+                    if owner(first) != owner(other) || !self.continues(ni, first, other) {
                         continue;
                     }
                     let ra = find(&mut parent, first as usize);
@@ -494,7 +600,7 @@ impl Game {
                 let Some(s) = self.w.segments.get(sid as usize) else {
                     continue;
                 };
-                if s.owner != company || !self.bears(s, axle_kg) {
+                if s.owner != company || !self.bears(s, axle_kg) || !s.runs_from(u) {
                     continue;
                 }
                 let v = if s.a == u { s.b } else { s.a };

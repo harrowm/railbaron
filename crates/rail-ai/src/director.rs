@@ -97,6 +97,7 @@ impl Ai {
         self.stay_solvent(game);
         self.cull_losers(game);
         self.ease_congestion(game);
+        self.widen(game);
         self.enlarge_stations(game);
         self.renew_fleet(game);
         self.set_rates(game);

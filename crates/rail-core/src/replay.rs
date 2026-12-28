@@ -9,7 +9,7 @@ use core::fmt::Write as _;
 use core::str::{FromStr, SplitAsciiWhitespace};
 
 /// Version of the save format. Bump when a command's shape changes.
-pub const SAVE_VERSION: u32 = 2;
+pub const SAVE_VERSION: u32 = 3;
 
 /// One accepted command.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,6 +106,12 @@ fn write_cmd(s: &mut String, cmd: &Command) {
         Command::RelayTrack { segment, tier } => write!(s, "relay {segment} {tier}"),
         Command::RemoveTrack { segment } => write!(s, "rip {segment}"),
         Command::RemoveStation { station } => write!(s, "raze {station}"),
+        Command::DoubleTrack { segment } => write!(s, "double {segment}"),
+        // A missing end means running both ways.
+        Command::SetDirection { segment, toward } => match toward {
+            Some(n) => write!(s, "oneway {segment} {n}"),
+            None => write!(s, "oneway {segment}"),
+        },
         Command::BuildSiding { segment } => write!(s, "siding {segment}"),
         Command::BuildStation { tile, class } => {
             write!(s, "station {} {} {class}", tile.0, tile.1)
@@ -158,6 +164,14 @@ fn read_entry(it: &mut SplitAsciiWhitespace<'_>) -> Option<LogEntry> {
         },
         "rip" => Command::RemoveTrack { segment: num(it)? },
         "raze" => Command::RemoveStation { station: num(it)? },
+        "double" => Command::DoubleTrack { segment: num(it)? },
+        "oneway" => Command::SetDirection {
+            segment: num(it)?,
+            toward: match it.next() {
+                Some(n) => Some(n.parse().ok()?),
+                None => None,
+            },
+        },
         "siding" => Command::BuildSiding { segment: num(it)? },
         "station" => Command::BuildStation {
             tile: (num(it)?, num(it)?),

@@ -39,6 +39,8 @@ BUILD     service <from> <to> <goods> [wagons]   quote a line, stations and a tr
           station <place> [halt|depot|terminal]  enlarge <station>
           signal <x> <y>   siding <x> <y>        relay <wooden|iron|steel> [station station]
           demolish line <station> <station>      demolish station <station>
+          double <station> <station>             oneway <station> <station>
+          track <x> <y> <x> <y> [rail]           one straight piece, tunnelling if need be
 TRAINS    buy <station> <engine#> <wagons> <goods>     orders <train#> <station> <station>.. [full]
           sell <train#>    fit <train#> <upgrade#>
 MONEY     borrow <amount>  repay <amount>  tariff <percent>
@@ -232,6 +234,21 @@ impl App {
                 args.get(1..).unwrap_or(&[]),
             )?,
             "demolish" => self.demolish(args)?,
+            "double" | "oneway" => {
+                let [from, to] = args else {
+                    return Err(format!("{verb} <station> <station>"));
+                };
+                if verb == "double" {
+                    self.double(from, to)?
+                } else {
+                    self.one_way(from, to)?
+                }
+            }
+            "track" => {
+                let from = (small(number(0)?)?, small(number(1)?)?);
+                let to = (small(number(2)?)?, small(number(3)?)?);
+                self.lay(from, to, args.get(4).copied())?
+            }
             "enlarge" => self.enlarge(args.first().ok_or("enlarge <station>")?)?,
             "buy" => {
                 let [station, _, _, goods] = args else {

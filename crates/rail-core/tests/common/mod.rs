@@ -192,6 +192,7 @@ pub fn defs() -> Definitions {
             deadlock_ticks: 720,
             max_grade_bp: 400,
             bridge_bp: 40_000,
+            tunnel_bp: 0,
             earthwork_div: 40,
             max_loan: 5_000_000,
             loan_rate_bp: 500,

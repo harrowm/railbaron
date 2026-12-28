@@ -103,6 +103,10 @@ impl Game {
             Command::RelayTrack { segment, tier } => self.cmd_relay_track(c, *segment, *tier),
             Command::RemoveTrack { segment } => self.cmd_remove_track(c, *segment),
             Command::RemoveStation { station } => self.cmd_remove_station(c, *station),
+            Command::DoubleTrack { segment } => self.cmd_double_track(c, *segment),
+            Command::SetDirection { segment, toward } => {
+                self.cmd_set_direction(c, *segment, *toward)
+            }
             Command::BuildSiding { segment } => self.cmd_build_siding(c, *segment),
             Command::BuyTrain {
                 station,

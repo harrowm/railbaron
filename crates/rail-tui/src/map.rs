@@ -71,7 +71,7 @@ impl App {
         };
         let tile = t.tile_m.max(1);
         let to_tile = |m: i64| i32::try_from(m / tile).unwrap_or(0);
-        for s in w.segments.iter().filter(|s| s.owner != NOBODY) {
+        for (id, s) in (0u32..).zip(&w.segments).filter(|(_, s)| s.owner != NOBODY) {
             let (Some(a), Some(b)) = (w.nodes.get(s.a as usize), w.nodes.get(s.b as usize)) else {
                 continue;
             };
@@ -82,7 +82,7 @@ impl App {
                 to_tile(b.y_m),
             );
             let (dx, dy) = (x1 - x0, y1 - y0);
-            let glyph = if s.siding {
+            let glyph = if s.siding || self.game.twin(id).is_some() {
                 '='
             } else if dy.abs() * 2 < dx.abs() {
                 '-'
@@ -217,7 +217,7 @@ impl App {
                 out.push_str("\x1b[0m");
             }
         }
-        out.push_str("\n     @ town  # station  - | / \\ line  = siding  ! signal  * train  X held   letters: works (`places`)");
+        out.push_str("\n     @ town  # station  - | / \\ line  = two tracks  ! signal  * train  X held   letters: works (`places`)");
         out
     }
 }

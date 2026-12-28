@@ -183,6 +183,73 @@ impl Game {
         }
     }
 
+    /// Room a train takes up on the line: itself and a braking margin.
+    fn headway_mm(&self, t: &Train) -> i64 {
+        200_000 + 10_000 * i64::try_from(t.wagons.len()).unwrap_or(0)
+    }
+
+    /// True if a train ahead has not yet drawn clear of the start of a segment.
+    fn just_left(&self, seg: SegmentId, from: NodeId) -> bool {
+        let forward = self
+            .w
+            .segments
+            .get(seg as usize)
+            .is_some_and(|s| s.a == from);
+        self.w
+            .on_seg
+            .get(seg as usize)
+            .into_iter()
+            .flatten()
+            .any(|id| {
+                self.w.trains.get(id).is_some_and(|o| {
+                    matches!(o.loc, Loc::OnSegment { forward: f, pos_mm, .. }
+                    if f == forward && pos_mm < self.headway_mm(o))
+                })
+            })
+    }
+
+    /// The furthest a following train may run: behind the nearest one ahead going the same way,
+    /// with that train's speed.
+    fn clear_to(&self, seg: SegmentId, forward: bool, pos: i64) -> Option<(i64, i64)> {
+        self.w
+            .on_seg
+            .get(seg as usize)?
+            .iter()
+            .filter_map(|id| {
+                let o = self.w.trains.get(id)?;
+                match o.loc {
+                    Loc::OnSegment {
+                        forward: f, pos_mm, ..
+                    } if f == forward && pos_mm > pos => {
+                        Some(((pos_mm - self.headway_mm(o)).max(pos), o.v_mms))
+                    }
+                    _ => None,
+                }
+            })
+            .min()
+    }
+
+    /// Fastest a train can take the turn from one stretch into the next.
+    fn curve_limit(&self, from: NodeId, at: NodeId, next: NodeId) -> Option<i64> {
+        let xy = |n: NodeId| self.w.nodes.get(n as usize).map(|n| (n.x_m, n.y_m));
+        let ((ax, ay), (bx, by), (cx, cy)) = (xy(from)?, xy(at)?, xy(next)?);
+        let (ux, uy) = (i128::from(bx - ax), i128::from(by - ay));
+        let (vx, vy) = (i128::from(cx - bx), i128::from(cy - by));
+        let dot = ux * vx + uy * vy;
+        // Four times the squared cosine compares the angle without roots.
+        let square = dot * dot * 4;
+        let norm = (ux * ux + uy * uy) * (vx * vx + vy * vy);
+        if dot <= 0 {
+            Some(8_000)
+        } else if square < norm * 2 {
+            Some(12_000)
+        } else if square < norm * 3 {
+            Some(20_000)
+        } else {
+            None
+        }
+    }
+
     fn entry(&self, t: &Train, from: NodeId, to: NodeId, force: bool) -> Entry {
         let mut ways: Vec<(bool, SegmentId)> = self
             .w
@@ -193,7 +260,7 @@ impl Game {
             .filter_map(|&id| {
                 let s = self.w.segments.get(id as usize)?;
                 let joins = (s.a == from && s.b == to) || (s.a == to && s.b == from);
-                (joins && s.owner == t.owner && self.bears(s, self.axle(t)))
+                (joins && s.owner == t.owner && s.runs_from(from) && self.bears(s, self.axle(t)))
                     .then_some((s.siding, id))
             })
             .collect();
@@ -209,12 +276,18 @@ impl Game {
                 .get(seg as usize)
                 .map_or(0, |s| s.block as usize);
             let occupied = self.w.block_count.get(block).copied().unwrap_or(0) > 0;
-            !(occupied && self.needs_block(seg, from)) && self.opposing(seg, from).is_none()
+            !(occupied && self.needs_block(seg, from))
+                && self.opposing(seg, from).is_none()
+                && !self.just_left(seg, from)
         };
         if let Some(&(_, seg)) = ways.iter().find(free) {
             return Entry::Clear(seg);
         }
-        if let Some(&(_, seg)) = ways.iter().find(|&&(_, seg)| !self.needs_block(seg, from)) {
+        // Unprotected and only blocked by a train coming the other way: they meet.
+        if let Some(&(_, seg)) = ways
+            .iter()
+            .find(|&&(_, seg)| !self.needs_block(seg, from) && self.opposing(seg, from).is_some())
+        {
             return Entry::Meet(seg);
         }
         if !force {
@@ -367,6 +440,8 @@ impl Game {
         };
         let (len_mm, end) = (s.len_m * 1_000, if forward { s.b } else { s.a });
         let fuel_bp = self.fitted(t).fuel_bp;
+        let start = if forward { s.a } else { s.b };
+        let ahead = self.clear_to(seg, forward, pos_mm);
         let mut pos = pos_mm;
         for _ in 0..SUBSTEPS {
             let (mut v, pull) = drive.step(t.v_mms);
@@ -382,6 +457,11 @@ impl Game {
             t.work_j = t
                 .work_j
                 .saturating_add(mul_bp(pull * (v * SUBSTEP_S / 1_000), fuel_bp));
+            if let Some((limit, their_v)) = ahead.filter(|a| pos > a.0) {
+                pos = limit;
+                t.v_mms = t.v_mms.min(their_v);
+                break;
+            }
             if pos >= len_mm {
                 break;
             }
@@ -400,6 +480,13 @@ impl Game {
         t.loc = Loc::AtNode(end);
         if t.path.first() == Some(&end) {
             t.path.remove(0);
+        }
+        if let Some(limit) = t
+            .path
+            .first()
+            .and_then(|&next| self.curve_limit(start, end, next))
+        {
+            t.v_mms = t.v_mms.min(limit);
         }
     }
 

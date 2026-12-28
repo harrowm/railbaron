@@ -472,4 +472,86 @@ impl App {
             "The station is open.",
         )
     }
+
+    /// Lays a second track all the way between two stations.
+    pub(crate) fn double(&mut self, from: &str, to: &str) -> Result<String, String> {
+        let wanted: Vec<u32> = self
+            .stretches(from, to)?
+            .into_iter()
+            .filter(|&id| self.game.twin(id).is_none())
+            .collect();
+        if wanted.is_empty() {
+            return Err("it is double all the way already".into());
+        }
+        let before = self.game.world().companies.first().map_or(0, |c| c.cash);
+        for &segment in &wanted {
+            self.send(Command::DoubleTrack { segment }, "")?;
+        }
+        let after = self.game.world().companies.first().map_or(0, |c| c.cash);
+        Ok(format!(
+            "{} stretch(es) doubled for {}.",
+            wanted.len(),
+            self.money(before - after)
+        ))
+    }
+
+    /// Where there are two tracks on the way, gives each its own direction.
+    pub(crate) fn one_way(&mut self, from: &str, to: &str) -> Result<String, String> {
+        let mut here = {
+            let station = self.station(from)?;
+            let w = self.game.world();
+            w.stations.get(station as usize).map_or(0, |s| s.node)
+        };
+        let mut set = Vec::new();
+        for id in self.stretches(from, to)? {
+            let Some(s) = self.game.world().segments.get(id as usize) else {
+                continue;
+            };
+            // Both tracks of a pair come up; deal with each pair once.
+            if s.a != here && s.b != here {
+                continue;
+            }
+            let next = if s.a == here { s.b } else { s.a };
+            if let Some(other) = self.game.twin(id) {
+                set.push((id, next));
+                set.push((other, here));
+            }
+            here = next;
+        }
+        if set.is_empty() {
+            return Err("there is only one track: `siding` or `double` first".into());
+        }
+        for &(segment, toward) in &set {
+            let toward = Some(toward);
+            self.send(Command::SetDirection { segment, toward }, "")?;
+        }
+        Ok(format!(
+            "{} track(s) signalled for one direction.",
+            set.len()
+        ))
+    }
+
+    /// One straight piece of line between two points, bored through hills if need be.
+    pub(crate) fn lay(
+        &mut self,
+        from: (i32, i32),
+        to: (i32, i32),
+        rail: Option<&str>,
+    ) -> Result<String, String> {
+        let tier = match rail {
+            Some(name) => self.rail(name)?,
+            None => self.game.standard_tier(),
+        };
+        let e = self
+            .game
+            .estimate_track(from, to, tier)
+            .map_err(text::refusal)?;
+        self.send(Command::BuildTrack { from, to, tier }, "")?;
+        Ok(format!(
+            "{} km laid{} for {}.",
+            e.len_m / 1_000,
+            if e.tunnel { " in tunnel" } else { "" },
+            self.money(e.cost)
+        ))
+    }
 }
