@@ -122,6 +122,7 @@ impl Game {
     fn daily(&mut self) {
         self.town_day();
         self.breakdowns();
+        self.company_day();
     }
 
     fn yearly(&mut self) {

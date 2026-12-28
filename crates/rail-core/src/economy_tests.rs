@@ -33,7 +33,11 @@ fn haul(g: &mut Game, from: u32, to: u32, res: u16) -> i64 {
 #[test]
 fn sheep_become_wool_become_cloth_for_the_town() {
     let mut g = with_stations(testbed::defs());
-    let cash = g.world().companies[0].cash;
+    let books = |g: &Game| {
+        let c = &g.world().companies[0];
+        (c.cash, c.spend_year)
+    };
+    let (cash, spent) = books(&g);
     let (mut sold, mut paid) = (0, 0);
     for tick in 0..5 * TICKS_PER_DAY {
         for e in g.tick().events {
@@ -51,7 +55,9 @@ fn sheep_become_wool_become_cloth_for_the_town() {
         }
     }
     assert!(sold > 100, "cloth sold: {sold}");
-    assert_eq!(g.world().companies[0].cash, cash + paid);
+    // Station upkeep is charged meanwhile.
+    let (cash_now, spent_now) = books(&g);
+    assert_eq!(cash_now, cash + paid - (spent_now - spent));
 }
 
 #[test]

@@ -59,7 +59,7 @@ pub fn defs() -> Definitions {
         max_speed_mms,
         fuel_cap_mj: 40_000,
         cost,
-        running_cost_per_tick: 1,
+        running_cost_per_day: 100,
         reliability: 100,
         max_wagons: 20,
     };
@@ -182,7 +182,7 @@ pub fn defs() -> Definitions {
             downhill_cap_mms: 8_000,
             downhill_grade_bp: 50,
             crawl_mms: 2_000,
-            fuel_price_per_gj: 200,
+            fuel_price_per_gj: 10,
             standoff_base: 60,
             standoff_tonnes_per_tick: 2,
             deadlock_ticks: 720,

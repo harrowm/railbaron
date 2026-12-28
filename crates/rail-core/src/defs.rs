@@ -234,8 +234,8 @@ pub struct LocoDef {
     pub fuel_cap_mj: i64,
     /// Purchase price.
     pub cost: Money,
-    /// Cost per tick.
-    pub running_cost_per_tick: Money,
+    /// Wages, oil and repairs per day in service.
+    pub running_cost_per_day: Money,
     /// Reliability, 0 to 100.
     pub reliability: i64,
     /// Most wagons it may haul.

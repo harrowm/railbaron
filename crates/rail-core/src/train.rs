@@ -200,9 +200,7 @@ impl Game {
         let classes: Vec<WagonClass> = t.wagons.iter().map(|w| w.class).collect();
         let refund = self.train_price(t.loco, &classes) / 2;
         self.remove_train(id);
-        if let Some(co) = self.w.companies.get_mut(c as usize) {
-            co.cash = co.cash.saturating_add(refund);
-        }
+        self.earn(c, refund);
         Ok(())
     }
 

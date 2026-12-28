@@ -439,6 +439,7 @@ snes-rs leans on external test ROMs. We have no equivalents, so the oracles are:
 **Status M2 (2026-12-28):** done. Production, catchment, warehouses, payouts, growth; chain, station-size and starvation tests pass.
 **Status M3 (2026-12-28):** done. Track, costs, blocks, signals, sidings, meets, watchdog, pathfinding.
 **Status M4 (2026-12-28):** done. Physics, loading, fuel, upgrades, breakdowns, orders; water towers and weather adhesion deferred (D13).
+**Status M5 (2026-12-28):** done. Upkeep, interest, bankruptcy, tariffs, Service Score, growth; 20-year two-company run balances.
 
 Each milestone row gets a **Status:** note as it completes (snes-rs style), and ends with fmt, clippy, tests and coverage floors met.
 

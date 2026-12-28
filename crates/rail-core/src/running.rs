@@ -29,11 +29,6 @@ impl Game {
         for id in ids {
             // The train is lifted out so that the others can be examined while it moves.
             if let Some(mut t) = self.w.trains.remove(&id) {
-                // Every engine with a schedule costs money to keep in steam.
-                if !t.orders.is_empty() {
-                    let cost = self.defs.locos.get(usize::from(t.loco));
-                    self.charge(t.owner, cost.map_or(0, |l| l.running_cost_per_tick));
-                }
                 self.run_train(id, &mut t);
                 self.w.trains.insert(id, t);
             }
