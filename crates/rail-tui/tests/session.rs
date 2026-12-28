@@ -15,7 +15,7 @@ fn ask(app: &mut App, line: &str) -> String {
 fn a_first_passenger_service_earns_money() {
     let mut app = App::new("england", 1, false).unwrap();
     assert!(app.welcome().contains("@ town"));
-    assert!(ask(&mut app, "ideas").contains("New traffic"));
+    assert!(ask(&mut app, "ideas").contains("new line"));
     let quote = ask(&mut app, "service London Birmingham passengers 4");
     assert!(quote.contains("Type `yes`"), "{quote}");
     assert!(ask(&mut app, "yes").contains("Train 1 is in service"));
@@ -227,11 +227,15 @@ fn the_clock_runs_while_the_player_thinks_at_harder_levels() {
 fn ideas_are_numbered_and_taken_without_a_further_yes() {
     let mut app = App::new("england@level", 1, false).unwrap();
     assert!(app.execute("idea 1").contains("no such idea"));
+    let before = app.game().state_hash();
     let list = ask(&mut app, "ideas");
     assert!(
         list.contains("  1. ") && list.contains("idea <number>"),
         "{list}"
     );
+    assert!(list.contains("over 5 years"), "{list}");
+    assert!(ask(&mut app, "test 1").contains("Tried for"));
+    assert_eq!(app.game().state_hash(), before, "trials leave no trace");
     let done = ask(&mut app, "idea 1");
     assert!(done.contains("in service"), "{done}");
     assert!(ask(&mut app, "ides 1").contains("done already"));
@@ -251,9 +255,14 @@ fn ideas_are_numbered_and_taken_without_a_further_yes() {
     }
     ask(&mut app, "run 300");
     let list = ask(&mut app, "ideas");
-    assert!(list.contains("Congestion"), "{list}");
     ask(&mut app, "map");
-    let fixed = ask(&mut app, "idea 1");
+    let lines: Vec<&str> = list.lines().collect();
+    let jam = lines
+        .iter()
+        .find(|l| l.contains("siding near") || l.contains("second track near"))
+        .unwrap();
+    let number = jam.split('.').next().unwrap().trim();
+    let fixed = ask(&mut app, &format!("idea {number}"));
     assert!(fixed.contains("laid"), "{fixed}");
 }
 

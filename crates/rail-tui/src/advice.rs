@@ -1,6 +1,8 @@
 //! The traffic manager's suggestions, numbered so that one word carries any of them out: where
 //! trains are getting in each other's way, where goods are piling up, and what is worth carrying.
+//! Each carries a five-year estimate; any one can also be tried on a copy of the railway.
 
+use crate::estimate::{Worth, YEARS};
 use crate::{App, ME};
 use rail_core::defs::{LocoId, WagonClass};
 use rail_core::num::Money;
@@ -13,10 +15,22 @@ const SIDING_AFTER: u32 = 3;
 const DOUBLE_AFTER: u32 = 30;
 /// Hours to wait for a train to clear a stretch that is to be rebuilt.
 const PATIENCE_HOURS: u64 = 72;
+/// A trial runs this long, and is judged on its last year, when new traffic has settled down.
+const TRIAL_YEARS: u64 = 2;
+
+/// What a year of the railway came to in a trial.
+#[derive(Clone, Copy)]
+struct Year {
+    /// Cash gained over the year, net of loans.
+    gain: Money,
+    meets: u64,
+}
 
 /// One thing the player could do.
 #[derive(Clone, Debug)]
 pub(crate) enum Offer {
+    /// Several improvements to the line at once: curing one jam often only moves it along.
+    All(Vec<Offer>),
     Siding {
         segment: u32,
     },
@@ -35,31 +49,26 @@ pub(crate) enum Offer {
         from: String,
         to: String,
         goods: String,
+        idea: rail_ai::Idea,
     },
 }
 
 impl App {
-    /// My single stretches where trains have lately been meeting, worst first: id and count.
+    /// My single stretches where trains have lately been meeting, worst first: id and meets a year.
     pub(crate) fn jams(&self) -> Vec<(u32, u32)> {
         let w = self.game.world();
         let mut jams: Vec<(u32, u32)> = w
             .congestion
-            .iter()
-            .filter_map(|(&id, &n)| {
+            .keys()
+            .filter_map(|&id| {
                 let s = w.segments.get(id as usize)?;
-                let lately = n.saturating_sub(self.marks.get(&id).copied().unwrap_or(0));
+                let lately = self.books.meets(&self.game, id);
                 (s.owner == ME && lately >= SIDING_AFTER && self.game.twin(id).is_none())
                     .then_some((id, lately))
             })
             .collect();
         jams.sort_by_key(|&(id, n)| (std::cmp::Reverse(n), id));
         jams
-    }
-
-    /// Forgets meets older than a year or two, so that a cured stretch drops off the list.
-    pub(crate) fn mark_year(&mut self) {
-        self.marks = std::mem::take(&mut self.last_marks);
-        self.last_marks = self.game.world().congestion.clone();
     }
 
     /// The tile in the middle of a stretch.
@@ -89,24 +98,6 @@ impl App {
             .map_or("?", |s| s.name.as_str())
     }
 
-    fn track_price(&self, segment: u32, double: bool) -> Money {
-        let w = self.game.world();
-        let Some(s) = w.segments.get(segment as usize) else {
-            return 0;
-        };
-        let per_km = self
-            .game
-            .defs()
-            .tiers
-            .get(usize::from(s.tier))
-            .map_or(0, |t| t.cost_per_km);
-        if double {
-            s.len_m * per_km / 1_000 * 4 / 5
-        } else {
-            s.len_m / 3 * per_km / 1_000 + 2 * self.game.defs().rules.signal_cost
-        }
-    }
-
     /// Congested track and full stations.
     fn relief(&self) -> Vec<(Offer, String)> {
         let mut out = Vec::new();
@@ -120,13 +111,7 @@ impl App {
             } else {
                 (Offer::Siding { segment }, "passing siding")
             };
-            let line = format!(
-                "{what} near {} ({},{}): {meets} head-on meets lately, about {}",
-                self.near_what(at),
-                at.0,
-                at.1,
-                self.money(self.track_price(segment, double))
-            );
+            let line = format!("{what} near {} ({},{})", self.near_what(at), at.0, at.1);
             out.push((offer, line));
         }
         let w = self.game.world();
@@ -143,12 +128,10 @@ impl App {
             let Some(next) = self.game.defs().station_classes.get(usize::from(class) + 1) else {
                 continue;
             };
-            let line = format!(
-                "enlarge {} to a {}: trains queue outside, {}",
-                self.station_name(station),
-                next.name,
-                self.money(next.cost)
-            );
+            if next.intro_year > self.game.year() {
+                continue;
+            }
+            let line = format!("enlarge {} to a {}", self.station_name(station), next.name);
             out.push((Offer::Enlarge { station }, line));
         }
         out
@@ -196,10 +179,9 @@ impl App {
             }
             let wagons: Vec<WagonClass> = t.wagons.iter().map(|x| x.class).collect();
             let line = format!(
-                "another train {} to {}: {waiting} waiting, {}",
+                "another train {} to {} ({waiting} waiting)",
                 self.station_name(a),
-                self.station_name(b),
-                self.money(self.game.train_price(t.loco, &wagons))
+                self.station_name(b)
             );
             let offer = Offer::Train {
                 stops: [a, b],
@@ -227,44 +209,62 @@ impl App {
             .map(|i| {
                 let goods = self.resource_name(i.resource).to_string();
                 let (from, to) = (self.name_at(i.from), self.name_at(i.to));
-                let line = format!(
-                    "{goods}: {from} to {to}, cost about {}, takes about {} a year",
-                    self.money(i.cost),
-                    self.money(i.yearly)
-                );
-                (Offer::Service { from, to, goods }, line)
+                let line = format!("new line, {goods}: {from} to {to} (very rough)");
+                (
+                    Offer::Service {
+                        from,
+                        to,
+                        goods,
+                        idea: i,
+                    },
+                    line,
+                )
             })
             .collect()
     }
 
-    /// Draws up a fresh numbered list.
+    /// Draws up a fresh numbered list, the most profitable first.
     pub(crate) fn ideas(&mut self) -> String {
         let mut all = self.relief();
-        let fixes = all.len();
+        let cures: Vec<Offer> = all.iter().map(|(offer, _)| offer.clone()).collect();
+        if cures.len() > 1 {
+            let line = format!("cure all {} jams and queues listed here", cures.len());
+            all.push((Offer::All(cures), line));
+        }
         all.extend(self.extra_trains());
-        let running = all.len();
         all.extend(self.new_traffic());
+
         if all.is_empty() {
             self.offers.clear();
             return "Nothing occurs to anyone just now.".into();
         }
-        let mut out = String::new();
-        for (i, (_, line)) in all.iter().enumerate() {
-            let heading = match i {
-                0 if fixes > 0 => "Congestion (marked % on the map):\n",
-                i if i == fixes && running > fixes => "Busy routes:\n",
-                i if i == running => "New traffic (rough figures):\n",
-                _ => "",
+        let mut priced: Vec<(Worth, Offer, String)> = all
+            .into_iter()
+            .map(|(offer, line)| (self.estimate(&offer), offer, line))
+            .collect();
+        priced.sort_by_key(|p| (std::cmp::Reverse(p.0.over_the_term()), p.0.cost));
+        let mut out =
+            format!("Rough estimates of what each makes over {YEARS} years, after costs:\n");
+        for (i, (worth, _, line)) in priced.iter().enumerate() {
+            let net = worth.over_the_term();
+            let verdict = if net > 0 {
+                format!("makes {}", self.money(net))
+            } else {
+                "not worth it".to_string()
             };
-            let _ = writeln!(out, "{heading}  {:>2}. {line}", i + 1);
+            let _ = writeln!(
+                out,
+                "  {:>2}. {line}\n      costs {}, {verdict}",
+                i + 1,
+                self.money(worth.cost)
+            );
         }
-        out.push_str("Type `idea <number>` to do it.");
-        self.offers = all.into_iter().map(|(offer, _)| Some(offer)).collect();
+        out.push_str("`idea <number>` does it; `test <number>` tries it on a copy first (slower).");
+        self.offers = priced.into_iter().map(|p| Some(p.1)).collect();
         out
     }
 
-    /// Carries out a numbered suggestion at once.
-    pub(crate) fn take_idea(&mut self, number: i64) -> Result<String, String> {
+    fn offer(&self, number: i64) -> Result<(usize, Offer), String> {
         let index = usize::try_from(number - 1).map_err(|_| "there is no such idea")?;
         let offer = self
             .offers
@@ -272,7 +272,98 @@ impl App {
             .ok_or("there is no such idea; type `ideas` for the list")?
             .clone()
             .ok_or("that one is done already; type `ideas` for a fresh list")?;
-        let done = match offer {
+        Ok((index, offer))
+    }
+
+    /// Tries one suggestion on a copy of the game, against a copy left alone.
+    pub(crate) fn test_idea(&mut self, number: i64) -> Result<String, String> {
+        let (_, offer) = self.offer(number)?;
+        let failed = || "that cannot be done just now".to_string();
+        let (_, idle) = self.trial(None).ok_or_else(failed)?;
+        let (cost, year) = self.trial(Some(&offer)).ok_or_else(failed)?;
+        let extra = year.gain - idle.gain;
+        let span = Self::days_in(TRIAL_YEARS * rail_core::num::TICKS_PER_YEAR);
+        Ok(format!(
+            "Tried for {span} days with rivals held still: costs {}, then {} a year, {} over {YEARS} \
+             years. Head-on meets {} -> {} a year.",
+            self.money(cost),
+            self.signed(extra),
+            self.signed(extra * YEARS - cost),
+            idle.meets,
+            year.meets
+        ))
+    }
+
+    /// Makes a change on a copy of the game, runs it on, and reports what it cost and what the
+    /// last year brought in. The game itself is left exactly as it was.
+    fn trial(&mut self, offer: Option<&Offer>) -> Option<(Money, Year)> {
+        let real = self.game.clone();
+        let centre = self.centre;
+        let pending = self.pending.take();
+
+        let funds = |app: &App| {
+            app.game
+                .world()
+                .companies
+                .first()
+                .map_or(0, |c| c.cash - c.loan)
+        };
+        let meets = |app: &App| -> u64 {
+            app.game
+                .world()
+                .congestion
+                .iter()
+                .filter(|&(&id, _)| {
+                    let s = app.game.world().segments.get(id as usize);
+                    s.is_some_and(|s| s.owner == ME)
+                })
+                .map(|(_, &n)| u64::from(n))
+                .sum()
+        };
+        let before = funds(self);
+        let made = offer.is_none_or(|o| self.apply(o).is_ok());
+        let result = made.then(|| {
+            let cost = before - funds(self);
+            let mut year = Year { gain: 0, meets: 0 };
+            for _ in 0..TRIAL_YEARS {
+                let (cash, count) = (funds(self), meets(self));
+                let end = self.game.world().tick + rail_core::num::TICKS_PER_YEAR;
+                while self.game.world().tick < end {
+                    self.game.step(end);
+                }
+                year = Year {
+                    gain: funds(self) - cash,
+                    meets: meets(self).saturating_sub(count),
+                };
+            }
+            (cost, year)
+        });
+
+        self.game = real;
+        self.centre = centre;
+        self.pending = pending;
+        result
+    }
+
+    /// Carries out a numbered suggestion at once.
+    pub(crate) fn take_idea(&mut self, number: i64) -> Result<String, String> {
+        let (index, offer) = self.offer(number)?;
+        let done = self.apply(&offer)?;
+        if let Some(slot) = self.offers.get_mut(index) {
+            *slot = None;
+        }
+        Ok(done)
+    }
+
+    fn apply(&mut self, offer: &Offer) -> Result<String, String> {
+        let done = match offer.clone() {
+            Offer::All(cures) => {
+                let mut done = Vec::new();
+                for cure in &cures {
+                    done.push(self.apply(cure)?);
+                }
+                done.join("\n")
+            }
             Offer::Siding { segment } => self.rebuild(
                 Command::BuildSiding { segment },
                 segment,
@@ -321,7 +412,9 @@ impl App {
                 self.send(Command::SetOrders { train, orders }, "")?;
                 format!("Train {train} is in service.")
             }
-            Offer::Service { from, to, goods } => {
+            Offer::Service {
+                from, to, goods, ..
+            } => {
                 let quote = self.quote(&from, &to, Some((&goods, None)), None)?;
                 if self.pending.is_none() {
                     return Ok(quote);
@@ -330,9 +423,6 @@ impl App {
                 format!("{quote}\n{built}").replace(" Type `yes` to build.", "")
             }
         };
-        if let Some(slot) = self.offers.get_mut(index) {
-            *slot = None;
-        }
         Ok(done)
     }
 
@@ -352,8 +442,7 @@ impl App {
         // The old count no longer says anything about this stretch.
         let count = self.game.world().congestion.get(&segment).copied();
         if let Some(n) = count {
-            self.marks.insert(segment, n);
-            self.last_marks.insert(segment, n);
+            self.books.clear(segment, n);
         }
         if hours > 0 {
             Ok(format!(

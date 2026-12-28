@@ -2,7 +2,9 @@
 //! It changes the world only by submitting commands, as the computer companies do.
 
 mod advice;
+mod books;
 mod build;
+mod estimate;
 mod map;
 mod news;
 mod report;
@@ -39,13 +41,12 @@ pub struct App {
     paused: bool,
     /// The last numbered list of ideas; `None` once an idea has been taken.
     offers: Vec<Option<advice::Offer>>,
-    /// Head-on meets already counted on each stretch, this year's and last year's.
-    marks: std::collections::BTreeMap<u32, u32>,
-    last_marks: std::collections::BTreeMap<u32, u32>,
+    /// Monthly traffic returns, from which improvements are priced.
+    books: books::Books,
 }
 
 const HELP: &str = "\
-LOOK      map [place]      pan n|s|e|w     ideas           idea <number>    places [word]   info <place>
+LOOK      map [place]      pan n|s|e|w     ideas           idea <number>    test <number>    places [word]   info <place>
           stations         trains          money           rivals          locos
 BUILD     service <from> <to> <goods> [wagons]   quote a line, stations and a train, then `yes`
           line <from> <to> [rail]                quote line and stations only
@@ -84,8 +85,7 @@ impl App {
             journal: None,
             paused: false,
             offers: Vec::new(),
-            marks: std::collections::BTreeMap::new(),
-            last_marks: std::collections::BTreeMap::new(),
+            books: books::Books::default(),
         })
     }
 
@@ -258,14 +258,8 @@ impl App {
         let end = self.game.world().tick.saturating_add(ticks);
         while self.game.world().tick < end {
             let report = self.director.step(&mut self.game, end);
-            let new_year = report
-                .events
-                .iter()
-                .any(|e| matches!(e, rail_core::world::Event::NewYear { .. }));
             self.news.take(&self.game, report);
-            if new_year {
-                self.mark_year();
-            }
+            self.books.note(&self.game);
         }
     }
 
@@ -343,6 +337,7 @@ impl App {
                 "The clock is running.".to_string()
             }
             // "ides" is a likely slip of the fingers.
+            "test" => self.test_idea(number(0)?)?,
             "ideas" | "idea" | "ides" | "do" => match args.first() {
                 Some(_) => self.take_idea(number(0)?)?,
                 None => self.ideas(),
@@ -453,15 +448,16 @@ impl App {
         let body = std::fs::read_to_string(file).map_err(|e| format!("could not read: {e}"))?;
         let save = SaveGame::from_text(&body).map_err(|e| format!("not a usable save: {e:?}"))?;
         let sc = rail_data::scenario(&save.scenario).ok_or("the save names an unknown scenario")?;
-        let game = Game::replay(rail_data::definitions_for(&sc), &sc, &save)
+        let mut books = books::Books::default();
+        let defs = rail_data::definitions_for(&sc);
+        let game = Game::replay_watched(defs, &sc, &save, |g, _| books.note(g))
             .map_err(|e| format!("the save does not replay: {e:?}"))?;
         self.director = Director::new(&game, false);
         self.game = game;
         self.scenario = save.scenario;
         self.pending = None;
         self.offers.clear();
-        self.marks.clear();
-        self.last_marks.clear();
+        self.books = books;
         self.news = news::News::default();
         Ok(format!("Loaded {file}.\n{}", self.map_view()))
     }
