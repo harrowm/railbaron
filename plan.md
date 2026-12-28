@@ -441,6 +441,7 @@ snes-rs leans on external test ROMs. We have no equivalents, so the oracles are:
 **Status M4 (2026-12-28):** done. Physics, loading, fuel, upgrades, breakdowns, orders; water towers and weather adhesion deferred (D13).
 **Status M5 (2026-12-28):** done. Upkeep, interest, bankruptcy, tariffs, Service Score, growth; 20-year two-company run balances.
 **Status M6 (2026-12-28):** done. England and USA maps, rosters, timelines and validation tests. Figures remain *(verify)*.
+**Status M7 (2026-12-28):** done. Route planning, sidings, fleet renewal, rate cuts, headless balance reports. Balance is rough: see D18.
 
 Each milestone row gets a **Status:** note as it completes (snes-rs style), and ends with fmt, clippy, tests and coverage floors met.
 

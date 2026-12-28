@@ -11,5 +11,8 @@ description = "railbaron: rail-ai"
 [dependencies]
 rail-core = { path = "../rail-core" }
 
+[dev-dependencies]
+rail-data = { path = "../rail-data" }
+
 [lints]
 workspace = true

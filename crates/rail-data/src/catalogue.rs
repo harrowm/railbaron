@@ -19,7 +19,7 @@ type Res = (&'static str, Category, i64, WagonClass, u16, bool, Regions);
 
 #[rustfmt::skip]
 const RESOURCES: &[Res] = &[
-    ("Passengers", Passenger, 250, WagonClass::Passenger, 1825, true, B),
+    ("Passengers", Passenger, 200, WagonClass::Passenger, 1825, true, B),
     ("Mail", Mail, 500, MailVan, 1830, true, B),
     ("Coal", Raw, 160, OpenHopper, 1825, true, B),
     ("Sheep", Raw, 260, Livestock, 1825, false, B),
@@ -103,7 +103,7 @@ pub(crate) fn industry_id(name: &str) -> u16 {
         .map_or(u16::MAX, |(i, _)| i)
 }
 
-fn resources() -> Vec<ResourceDef> {
+fn resources(usa: bool) -> Vec<ResourceDef> {
     RESOURCES
         .iter()
         .map(
@@ -130,7 +130,8 @@ fn resources() -> Vec<ResourceDef> {
                     name,
                     category,
                     unit_mass_kg: if category == Passenger { 700 } else { 1_000 },
-                    base_price,
+                    // Long American hauls would otherwise pay far too well.
+                    base_price: if usa { base_price * 3 / 5 } else { base_price },
                     wagon,
                     load_bp,
                     perish,
@@ -263,7 +264,7 @@ pub fn definitions(region: Regions) -> Definitions {
         intro_year,
     };
     Definitions {
-        resources: resources(),
+        resources: resources(usa),
         wagons: wagons(),
         industries: industries(),
         station_classes: station_classes(),
@@ -291,8 +292,8 @@ pub fn definitions(region: Regions) -> Definitions {
             max_bridge_m: if usa { 100_000 } else { 16_000 },
             signal_cost: 30_000,
             bankrupt_days: 180,
-            pax_per_100k: 60,
-            mail_per_100k: 6,
+            pax_per_100k: 4,
+            mail_per_100k: 1,
         },
     }
 }

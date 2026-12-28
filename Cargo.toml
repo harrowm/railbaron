@@ -30,3 +30,7 @@ unimplemented = "deny"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# The long simulations in the tests need optimisation to finish quickly.
+[profile.test]
+opt-level = 2

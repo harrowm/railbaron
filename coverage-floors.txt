@@ -1,3 +1,4 @@
 # Path prefix and least % of lines covered. Floors only go up (./scripts/check_coverage.sh --raise).
 crates/rail-core/src/ 90
 crates/rail-data/src/ 90
+crates/rail-ai/src/ 70

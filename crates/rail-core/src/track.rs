@@ -140,7 +140,9 @@ impl Game {
             let dup = self.w.node_adj.get(a as usize).is_some_and(|adj| {
                 adj.iter().any(|&s| {
                     self.w.segments.get(s as usize).is_some_and(|sg| {
-                        !sg.siding && ((sg.a == a && sg.b == b) || (sg.a == b && sg.b == a))
+                        !sg.siding
+                            && sg.owner == c
+                            && ((sg.a == a && sg.b == b) || (sg.a == b && sg.b == a))
                     })
                 })
             });

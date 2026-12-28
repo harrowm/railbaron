@@ -1,0 +1,442 @@
+//! Finding and building the best new route: who produces what, who wants it, what the line would
+//! cost and what it might earn.
+
+use crate::Ai;
+use rail_core::defs::{Category, LocoId, WagonClass};
+use rail_core::num::{BP, Money, isqrt};
+use rail_core::pricing;
+use rail_core::world::{Command, Game, LoadMode, Order, StationId};
+use std::collections::BTreeMap;
+
+/// Schemes examined in detail each time.
+const SHORT_LIST: usize = 6;
+/// Trains a single line can carry before meets swamp it.
+pub(crate) const MAX_PER_STRETCH: u32 = 3;
+
+#[derive(Clone, Copy)]
+struct Scheme {
+    res: u16,
+    from: (i32, i32),
+    to: (i32, i32),
+    /// Units a day on offer.
+    supply: i64,
+    /// Expected takings in a year.
+    yearly: Money,
+    /// Rough cost, for ranking.
+    rough_cost: Money,
+}
+
+impl Ai {
+    pub(crate) fn open_route(&mut self, game: &mut Game) {
+        let mut schemes = self.schemes(game);
+        let Some(budget) = self.budget(game) else {
+            return;
+        };
+        schemes.retain(|s| s.rough_cost <= budget);
+        let Some(budget) = self.budget(game) else {
+            return;
+        };
+        schemes.retain(|s| s.rough_cost <= budget);
+        schemes.sort_by_key(|s| {
+            let ret = i128::from(s.yearly) * 1_000 / i128::from(s.rough_cost.max(1));
+            (-ret, s.res, s.from, s.to)
+        });
+        for s in schemes.into_iter().take(SHORT_LIST) {
+            if self.try_build(game, s) {
+                return;
+            }
+        }
+    }
+
+    /// What could be laid out on a new scheme, borrowing included.
+    fn budget(&self, game: &Game) -> Option<Money> {
+        let co = game.world().companies.get(self.company as usize)?;
+        let limit = game.defs().rules.max_loan / 2;
+        let headroom = if self.profile.borrows {
+            (limit - co.loan).max(0)
+        } else {
+            0
+        };
+        let budget = (co.cash - self.profile.reserve).saturating_add(headroom);
+        (budget > 0).then_some(budget)
+    }
+
+    /// Every pairing of a source with a buyer that is not already worked by this company.
+    fn schemes(&self, game: &Game) -> Vec<Scheme> {
+        let (w, d) = (game.world(), game.defs());
+        let year = game.year();
+        let mut sources: Vec<(u16, (i32, i32), i64)> = Vec::new();
+        for ind in &w.industries {
+            let Some(kind) = d.industries.get(usize::from(ind.kind)) else {
+                continue;
+            };
+            // A mill with nothing coming in offers nothing yet.
+            let working = kind.inputs.is_empty() || ind.produced_total > 0;
+            if kind.intro_year > year || !working {
+                continue;
+            }
+            for &(res, n) in &kind.outputs {
+                let per_day = i64::from(n * u32::from(ind.level)) * 1_440
+                    / i64::from(kind.cycle_ticks.max(1));
+                sources.push((res, (ind.tx, ind.ty), per_day));
+            }
+        }
+        let people = (0u16..)
+            .zip(&d.resources)
+            .find(|(_, r)| r.category == Category::Passenger);
+        if let Some((res, _)) = people {
+            for c in &w.cities {
+                sources.push((res, (c.tx, c.ty), c.pop * d.rules.pax_per_100k / 100_000));
+            }
+        }
+
+        let mut out = Vec::new();
+        for (res, from, supply) in sources {
+            let Some(def) = d.resources.get(usize::from(res)) else {
+                continue;
+            };
+            let mut buyers: Vec<((i32, i32), i64)> = Vec::new();
+            for ind in &w.industries {
+                let kind = d.industries.get(usize::from(ind.kind));
+                if kind.is_some_and(|k| k.intro_year <= year && k.inputs.iter().any(|i| i.0 == res))
+                {
+                    // A works only keeps buying while its own goods are carried away.
+                    buyers.push(((ind.tx, ind.ty), 7_000));
+                }
+            }
+            if def.city_demand {
+                buyers.extend(w.cities.iter().map(|c| ((c.tx, c.ty), BP)));
+            }
+            for (to, weight) in buyers {
+                let tried = self.failed.iter().any(|&(r, a, b)| {
+                    r == res
+                        && (near(a, from, 1) && near(b, to, 1)
+                            || near(b, from, 1) && near(a, to, 1))
+                });
+                if tried
+                    || self.rejected.contains(&(res, from, to))
+                    || self.already_runs(game, res, from, to)
+                {
+                    continue;
+                }
+                let dx = i64::from(to.0 - from.0) * w.terrain.tile_m;
+                let dy = i64::from(to.1 - from.1) * w.terrain.tile_m;
+                let dist = isqrt(dx * dx + dy * dy);
+                if dist < w.terrain.tile_m * 3 {
+                    continue;
+                }
+                // A town can only absorb so much; carriers cannot move more than this either.
+                let carried = supply.min(120);
+                let per_day =
+                    carried.saturating_mul(def.base_price) * pricing::distance_bp(dist) / BP;
+                let mut yearly = per_day * 365 * weight / BP * pricing::era_bp(year) / BP;
+                if self.holds_stock(game, res, from) {
+                    yearly = yearly * 3 / 2;
+                }
+                let tier = d.tiers.first().map_or(0, |t| t.cost_per_km);
+                let stations = d.station_classes.get(1).map_or(0, |c| c.cost * 2);
+                let rough_cost = dist / 1_000 * tier * 6 / 5 + stations + 500_000;
+                out.push(Scheme {
+                    res,
+                    from,
+                    to,
+                    supply: carried,
+                    yearly,
+                    rough_cost,
+                });
+            }
+        }
+        out
+    }
+
+    /// True if goods from a place are already piling up at one of our stations.
+    fn holds_stock(&self, game: &Game, res: u16, at: (i32, i32)) -> bool {
+        game.world().stations.iter().any(|s| {
+            s.owner == self.company
+                && near((s.tx, s.ty), at, 1)
+                && s.warehouse.iter().any(|b| b.res == res)
+        })
+    }
+
+    fn already_runs(&self, game: &Game, res: u16, from: (i32, i32), to: (i32, i32)) -> bool {
+        let w = game.world();
+        let Some(def) = game.defs().resources.get(usize::from(res)) else {
+            return false;
+        };
+        w.trains
+            .values()
+            .filter(|t| t.owner == self.company)
+            .any(|t| {
+                let carries = t.wagons.iter().any(|x| x.class == def.wagon);
+                let calls = |tile| {
+                    t.orders.iter().any(|o| {
+                        w.stations
+                            .get(o.station as usize)
+                            .is_some_and(|s| near((s.tx, s.ty), tile, 1))
+                    })
+                };
+                carries && calls(from) && calls(to)
+            })
+    }
+
+    /// Our station serving a place, or the free tile where one could go.
+    fn station_site(&self, game: &Game, at: (i32, i32)) -> Result<StationId, Option<(i32, i32)>> {
+        let w = game.world();
+        for (id, s) in (0u32..).zip(&w.stations) {
+            if s.owner == self.company && near((s.tx, s.ty), at, 1) {
+                return Ok(id);
+            }
+        }
+        let free = |p: &(i32, i32)| {
+            w.terrain.in_bounds(p.0, p.1)
+                && !w.terrain.is_water(p.0, p.1)
+                && game.station_at_tile(*p).is_none()
+                && w.node_by_tile.get(p).is_none_or(|&n| {
+                    w.node_adj.get(n as usize).is_some_and(|adj| {
+                        adj.iter().all(|&s| {
+                            w.segments
+                                .get(s as usize)
+                                .is_some_and(|s| s.owner == self.company)
+                        })
+                    })
+                })
+        };
+        let around = [
+            (0, 0),
+            (-1, 0),
+            (1, 0),
+            (0, -1),
+            (0, 1),
+            (-1, -1),
+            (1, 1),
+            (-1, 1),
+            (1, -1),
+        ];
+        Err(around.iter().map(|d| (at.0 + d.0, at.1 + d.1)).find(free))
+    }
+
+    /// The engine giving the most power for the money among those on sale.
+    pub(crate) fn pick_loco(&self, game: &Game, budget: Money) -> Option<LocoId> {
+        (0u16..)
+            .zip(&game.defs().locos)
+            .filter(|(id, l)| game.loco_on_sale(*id).is_some() && l.cost <= budget)
+            .max_by_key(|(_, l)| {
+                // Power counts for more than price, or nothing but the smallest would be bought.
+                let score = isqrt(l.power_w) * l.power_w / l.cost.max(1);
+                (score, l.power_w)
+            })
+            .map(|(id, _)| id)
+    }
+
+    fn try_build(&mut self, game: &mut Game, s: Scheme) -> bool {
+        let c = self.company;
+        let Some(co) = game.world().companies.get(c as usize) else {
+            return false;
+        };
+        let cash = co.cash;
+        let Some(budget) = self.budget(game) else {
+            return false;
+        };
+        let (a, b) = (
+            self.station_site(game, s.from),
+            self.station_site(game, s.to),
+        );
+        if a == Err(None) || b == Err(None) || a.is_ok() && a == b {
+            return false;
+        }
+        let tile_of = |site: Result<StationId, Option<(i32, i32)>>, game: &Game| match site {
+            Ok(id) => game
+                .world()
+                .stations
+                .get(id as usize)
+                .map(|st| (st.tx, st.ty)),
+            Err(tile) => tile,
+        };
+        let (Some(from), Some(to)) = (tile_of(a, game), tile_of(b, game)) else {
+            return false;
+        };
+        let class = 1u8;
+        let station_cost = game
+            .defs()
+            .station_classes
+            .get(usize::from(class))
+            .map_or(0, |d| d.cost);
+        let new_stations = i64::from(a.is_err()) + i64::from(b.is_err());
+
+        let Some(route) = game.plan_route(from, to) else {
+            self.rejected.insert((s.res, s.from, s.to));
+            return false;
+        };
+        let tier = 0u8;
+        if self.crowded(game, &route) {
+            return false;
+        }
+        let mut track_cost: Money = 0;
+        for leg in route.windows(2) {
+            let [p, q] = [leg[0], leg[1]];
+            if self.owns_leg(game, p, q) {
+                continue;
+            }
+            match game.estimate_track(p, q, tier) {
+                Ok(e) => track_cost = track_cost.saturating_add(e.cost),
+                Err(_) => {
+                    self.rejected.insert((s.res, s.from, s.to));
+                    return false;
+                }
+            }
+        }
+        let Some(loco) = self.pick_loco(game, budget / 3) else {
+            return false;
+        };
+        let wagons = self.consist(game, loco, s.res, s.supply);
+        let outlay = track_cost + station_cost * new_stations + game.train_price(loco, &wagons);
+        if outlay > budget || s.yearly * 100 < outlay * self.profile.min_return_pct {
+            return false;
+        }
+        let shortfall = outlay - (cash - self.profile.reserve);
+        if shortfall > 0
+            && game
+                .submit(c, Command::TakeLoan { amount: shortfall })
+                .is_err()
+        {
+            return false;
+        }
+
+        let mut ids = [0u32; 2];
+        for (slot, site) in ids.iter_mut().zip([a, b]) {
+            *slot = match site {
+                Ok(id) => id,
+                Err(Some(tile)) => {
+                    if game
+                        .submit(c, Command::BuildStation { tile, class })
+                        .is_err()
+                    {
+                        return false;
+                    }
+                    game.station_at_tile(tile).unwrap_or(0)
+                }
+                Err(None) => return false,
+            };
+        }
+        for leg in route.windows(2) {
+            let [from, to] = [leg[0], leg[1]];
+            if !self.owns_leg(game, from, to)
+                && game
+                    .submit(c, Command::BuildTrack { from, to, tier })
+                    .is_err()
+            {
+                return false;
+            }
+        }
+        self.put_on_train(game, ids, loco, wagons)
+    }
+
+    /// True if a route would pass through a place that already has all the trains it can take.
+    fn crowded(&self, game: &Game, route: &[(i32, i32)]) -> bool {
+        let busy = self.traffic(game);
+        // Its two ends may be shared more freely: trains stand there off the running line.
+        let inner = route.get(1..route.len().saturating_sub(1)).unwrap_or(&[]);
+        inner.iter().any(|tile| {
+            let node = game.world().node_by_tile.get(tile);
+            node.is_some_and(|n| busy.get(n).is_some_and(|&t| t >= MAX_PER_STRETCH))
+        })
+    }
+
+    /// How many of our trains pass through each node of the line. Nodes are used rather than
+    /// stretches because sidings split the stretches.
+    pub(crate) fn traffic(&self, game: &Game) -> BTreeMap<u32, u32> {
+        let w = game.world();
+        let mut busy = BTreeMap::new();
+        for t in w.trains.values().filter(|t| t.owner == self.company) {
+            let [a, b] = t.orders.as_slice() else {
+                continue;
+            };
+            for node in self.path_between(game, a.station, b.station) {
+                *busy.entry(node).or_insert(0) += 1;
+            }
+        }
+        busy
+    }
+
+    /// The nodes strictly between two stations.
+    pub(crate) fn path_between(&self, game: &Game, a: StationId, b: StationId) -> Vec<u32> {
+        let w = game.world();
+        let node = |s: StationId| w.stations.get(s as usize).map(|s| s.node);
+        let (Some(a), Some(b)) = (node(a), node(b)) else {
+            return Vec::new();
+        };
+        let mut path = game.find_path(self.company, a, b).unwrap_or_default();
+        path.pop();
+        path
+    }
+
+    fn owns_leg(&self, game: &Game, p: (i32, i32), q: (i32, i32)) -> bool {
+        let w = game.world();
+        let (Some(&a), Some(&b)) = (w.node_by_tile.get(&p), w.node_by_tile.get(&q)) else {
+            return false;
+        };
+        w.segments
+            .iter()
+            .any(|s| s.owner == self.company && ((s.a, s.b) == (a, b) || (s.a, s.b) == (b, a)))
+    }
+
+    /// Enough wagons for about two days' supply, within what the engine can take up a bank.
+    fn consist(&self, game: &Game, loco: LocoId, res: u16, supply: i64) -> Vec<WagonClass> {
+        let d = game.defs();
+        let class = d
+            .resources
+            .get(usize::from(res))
+            .map_or(WagonClass::Box, |r| r.wagon);
+        let cap = d
+            .wagons
+            .get(class.index())
+            .map_or(10, |w| i64::from(w.capacity));
+        let engine = d.locos.get(usize::from(loco));
+        let most = engine.map_or(2, |l| i64::from(l.max_wagons));
+        // Each loaded wagon is about 14 t; keep a margin for a 1 in 100 grade.
+        let haul = engine.map_or(2, |l| l.te_n / (14 * 125));
+        let n = (supply / cap.max(1) + 1).min(most).min(haul).clamp(1, 12);
+        vec![class; usize::try_from(n).unwrap_or(1)]
+    }
+
+    pub(crate) fn put_on_train(
+        &self,
+        game: &mut Game,
+        stops: [StationId; 2],
+        loco: LocoId,
+        wagons: Vec<WagonClass>,
+    ) -> bool {
+        let c = self.company;
+        let id = game.world().next_train;
+        if game
+            .submit(
+                c,
+                Command::BuyTrain {
+                    station: stops[0],
+                    loco,
+                    wagons,
+                },
+            )
+            .is_err()
+        {
+            return false;
+        }
+        let orders = vec![
+            Order {
+                station: stops[0],
+                mode: LoadMode::WaitTicks(240),
+            },
+            Order {
+                station: stops[1],
+                mode: LoadMode::IfAvailable,
+            },
+        ];
+        game.submit(c, Command::SetOrders { train: id, orders })
+            .is_ok()
+    }
+}
+
+/// True if two tiles are within `r` of each other.
+pub(crate) fn near(a: (i32, i32), b: (i32, i32), r: i32) -> bool {
+    (a.0 - b.0).abs() <= r && (a.1 - b.1).abs() <= r
+}

@@ -37,3 +37,6 @@ Each decision made while building, with the reason. Newest last.
 - **D17 Scenario data is Rust tables in `rail-data`**, not RON files: no parser dependency (D1) and the compiler checks
   the shape. Coastlines are rough polygons (revises D11's rectangle) and water wider than a scenario's longest
   bridge cannot be crossed.
+- **D18 AI limits and open balance points.** A rival keeps at most three trains through any point of its own line,
+  because single lines gridlock beyond that. Still to tune: American companies grow very rich, and English ones
+  level off early and can fail.
