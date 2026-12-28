@@ -1,0 +1,31 @@
+# Decisions
+
+Each decision made while building, with the reason. Newest last.
+
+- **D1 No external dependencies.** The build sandbox has no network, and a dependency-free engine is simplest to keep
+  deterministic. The terminal front end uses plain ANSI text and a line-based command prompt, not a TUI crate.
+- **D2 Commands apply immediately on `submit`.** The command log is the ordered sequence of `submit` calls and ticks;
+  replaying it gives the same state hash. No separate queue.
+- **D3 One tick is one game minute; physics runs in six 10-second sub-steps.** A year is 525 600 ticks.
+  Headless runs are measured in simulated years.
+- **D4 Tile size is a scenario parameter.** England 8 km, USA 50 km. Positions are in metres.
+- **D5 Blocks.** Segments joined at a plain node (not a signal, not a station) belong to one block (conservative).
+  Signal nodes and station nodes bound blocks. Only entering a block *through a signal* needs a reservation. Entering any
+  other way is free, and an opposing train already on that segment causes a head-on **standoff**.
+  A siding is a parallel segment between two signal nodes; `BuildSiding` splits a segment in thirds.
+- **D6 Standoff abstraction.** Both trains stop for `base + lighter_mass_t / 2` minutes; the heavier (tie: lower id)
+  goes on; the lighter is set back to the entry of its segment and waits until the segment is clear.
+- **D7 Deadlock watchdog.** A train waiting at a signal for more than `deadlock_ticks` enters anyway; if that is head-on
+  it becomes a standoff, so no wait is ever permanent.
+- **D8 No braking curves in v1.** Trains stop instantly at a node when they must (station, red signal). Downhill speed is
+  capped without continuous brakes.
+- **D9 Money is game-balanced, not historical.** Prices and costs are tuned so a sensible route pays back in a few
+  years. Historical figures are an input to the balance, not a constraint (V3).
+- **D10 Cargo is paid on delivery** to a station whose catchment holds an industry that needs it (or a city that
+  demands it). Payout uses distance from the station where it was loaded, demand saturation, freshness and tariff.
+- **D11 Coastlines are simplified.** The map rectangle is the coastline; rivers and lakes are small hand-placed water
+  tiles that cost bridge money to cross (V6). Tunnels, ports and imports are deferred.
+- **D12 AI uses `Game::submit` directly** (same validation as a human) rather than returning a command list, because
+  building a route needs the ids created by earlier commands.
+- **D13 Deferred to later milestones:** shares, rate wars and fleet renewal in the AI, seasons, weather adhesion, water towers,
+  multiple track tiers upgrade command, ports, save files (the replay log plus state hash is the v1 save).

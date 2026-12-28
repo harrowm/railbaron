@@ -1,0 +1,21 @@
+[package]
+name = "rail-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "railbaron: rail-cli"
+
+[dependencies]
+rail-core = { path = "../rail-core" }
+rail-data = { path = "../rail-data" }
+rail-ai = { path = "../rail-ai" }
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "railbaron-cli"
+path = "src/main.rs"

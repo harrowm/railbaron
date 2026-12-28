@@ -1,0 +1,11 @@
+# The workspace has no external dependencies by design; this keeps it that way visible.
+[licenses]
+allow = ["MIT", "Apache-2.0"]
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

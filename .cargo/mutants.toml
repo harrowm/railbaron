@@ -1,0 +1,5 @@
+# Mutants that cannot be killed, each with the reason. Keep this list short.
+exclude_re = [
+    # Display-only helpers produce text for the terminal front end; their wording is not a rule.
+    "impl Display",
+]
