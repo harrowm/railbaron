@@ -133,7 +133,10 @@ impl Ai {
                 if self.holds_stock(game, res, from) {
                     yearly = yearly * 3 / 2;
                 }
-                let tier = d.tiers.first().map_or(0, |t| t.cost_per_km);
+                let tier = d
+                    .tiers
+                    .get(usize::from(game.standard_tier()))
+                    .map_or(0, |t| t.cost_per_km);
                 let stations = d.station_classes.get(1).map_or(0, |c| c.cost * 2);
                 let rough_cost = dist / 1_000 * tier * 6 / 5 + stations + 500_000;
                 out.push(Scheme {
@@ -219,7 +222,14 @@ impl Ai {
     pub(crate) fn pick_loco(&self, game: &Game, budget: Money) -> Option<LocoId> {
         (0u16..)
             .zip(&game.defs().locos)
-            .filter(|(id, l)| game.loco_on_sale(*id).is_some() && l.cost <= budget)
+            .filter(|(id, l)| {
+                let bears = game
+                    .defs()
+                    .tiers
+                    .get(usize::from(game.standard_tier()))
+                    .is_some_and(|t| t.max_axle_kg >= l.axle_kg);
+                bears && game.loco_on_sale(*id).is_some() && l.cost <= budget
+            })
             .max_by_key(|(_, l)| {
                 // Power counts for more than price, or nothing but the smallest would be bought.
                 let score = isqrt(l.power_w) * l.power_w / l.cost.max(1);
@@ -267,7 +277,7 @@ impl Ai {
             self.rejected.insert((s.res, s.from, s.to));
             return false;
         };
-        let tier = 0u8;
+        let tier = game.standard_tier();
         if self.crowded(game, &route) {
             return false;
         }
@@ -329,6 +339,48 @@ impl Ai {
             }
         }
         self.put_on_train(game, ids, loco, wagons)
+    }
+
+    /// Relays any stretch on the way that is too light for an engine about to work it.
+    fn strengthen(&self, game: &mut Game, stops: [StationId; 2], loco: LocoId) {
+        let c = self.company;
+        let Some(axle) = game.defs().locos.get(usize::from(loco)).map(|l| l.axle_kg) else {
+            return;
+        };
+        let tier = game.standard_tier();
+        let w = game.world();
+        let node = |s: StationId| w.stations.get(s as usize).map(|s| s.node);
+        let (Some(a), Some(b)) = (node(stops[0]), node(stops[1])) else {
+            return;
+        };
+        if game.find_path_for(c, a, b, axle).is_some() {
+            return;
+        }
+        let mut from = a;
+        let mut weak = Vec::new();
+        for next in game.find_path(c, a, b).unwrap_or_default() {
+            for (id, s) in (0u32..).zip(&w.segments) {
+                let joins = (s.a, s.b) == (from, next) || (s.a, s.b) == (next, from);
+                let light = game
+                    .defs()
+                    .tiers
+                    .get(usize::from(s.tier))
+                    .is_some_and(|t| t.max_axle_kg < axle);
+                if s.owner == c && joins && light {
+                    weak.push(id);
+                }
+            }
+            from = next;
+        }
+        for segment in weak {
+            // If the money runs out the orders are refused and the engine waits.
+            if game
+                .submit(c, Command::RelayTrack { segment, tier })
+                .is_err()
+            {
+                return;
+            }
+        }
     }
 
     /// True if a route would pass through a place that already has all the trains it can take.
@@ -421,6 +473,7 @@ impl Ai {
         {
             return false;
         }
+        self.strengthen(game, stops, loco);
         let orders = vec![
             Order {
                 station: stops[0],

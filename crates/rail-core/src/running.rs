@@ -90,6 +90,13 @@ impl Game {
         }
     }
 
+    fn axle(&self, t: &Train) -> i64 {
+        self.defs
+            .locos
+            .get(usize::from(t.loco))
+            .map_or(0, |l| l.axle_kg)
+    }
+
     fn target(&self, t: &Train) -> Option<(StationId, NodeId)> {
         let order = t.orders.get(t.order_idx)?;
         let st = self.w.stations.get(order.station as usize)?;
@@ -102,7 +109,7 @@ impl Game {
         };
         if here == goal {
             self.arrive(id, t);
-        } else if let Some(path) = self.find_path(t.owner, here, goal) {
+        } else if let Some(path) = self.find_path_for(t.owner, here, goal, self.axle(t)) {
             t.path = path;
             t.state = TrainState::Moving;
         }
@@ -134,7 +141,7 @@ impl Game {
             Entry::NoRoute => {
                 let path = self
                     .target(t)
-                    .and_then(|(_, goal)| self.find_path(t.owner, node, goal));
+                    .and_then(|(_, goal)| self.find_path_for(t.owner, node, goal, self.axle(t)));
                 t.state = if path.is_some() {
                     TrainState::Moving
                 } else {
@@ -186,7 +193,8 @@ impl Game {
             .filter_map(|&id| {
                 let s = self.w.segments.get(id as usize)?;
                 let joins = (s.a == from && s.b == to) || (s.a == to && s.b == from);
-                (joins && s.owner == t.owner).then_some((s.siding, id))
+                (joins && s.owner == t.owner && self.bears(s, self.axle(t)))
+                    .then_some((s.siding, id))
             })
             .collect();
         // The main line first, then any loop.

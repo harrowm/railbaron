@@ -256,11 +256,12 @@ pub fn definitions(region: Regions) -> Definitions {
     // American mileage is cheap and long; British is dear and short.
     let usa = region == U;
     let per_km = |england: i64| if usa { england / 2 } else { england };
-    let tier = |name, cost, maint, max_speed_mms, intro_year| TierDef {
+    let tier = |name, cost, maint, max_speed_mms, axle_t: i64, intro_year| TierDef {
         name,
         cost_per_km: per_km(cost),
         maint_per_km_year: per_km(maint),
         max_speed_mms,
+        max_axle_kg: axle_t * 1_000,
         intro_year,
     };
     Definitions {
@@ -269,8 +270,9 @@ pub fn definitions(region: Regions) -> Definitions {
         industries: industries(),
         station_classes: station_classes(),
         tiers: vec![
-            tier("Iron rail", 90_000, 2_000, 22_000, 1825),
-            tier("Steel rail", 130_000, 2_000, 50_000, 1870),
+            tier("Wooden rail", 45_000, 3_000, 7_000, 6, 1825),
+            tier("Iron rail", 90_000, 2_000, 22_000, 18, 1825),
+            tier("Steel rail", 130_000, 2_000, 50_000, 40, 1870),
         ],
         locos: locos::all(),
         upgrades: upgrades(),

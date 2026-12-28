@@ -62,6 +62,8 @@ pub enum Reject {
     BadAmount,
     /// Already installed or already that size.
     AlreadyDone,
+    /// The engine is too heavy for the rail on the way.
+    TooHeavy,
 }
 
 /// Player or AI actions. Every change to the world other than time passing is one of these.
@@ -75,6 +77,23 @@ pub enum Command {
         to: (i32, i32),
         /// Track tier index.
         tier: u8,
+    },
+    /// Replace a stretch with heavier rail.
+    RelayTrack {
+        /// The segment.
+        segment: SegmentId,
+        /// The new tier, higher than the old.
+        tier: u8,
+    },
+    /// Pull up a stretch of track, recovering some of the iron.
+    RemoveTrack {
+        /// The segment.
+        segment: SegmentId,
+    },
+    /// Close and demolish a station no train calls at.
+    RemoveStation {
+        /// The station.
+        station: StationId,
     },
     /// Turn a node into a signal.
     PlaceSignal {
@@ -330,6 +349,9 @@ pub struct Node {
     /// Kind.
     pub kind: NodeKind,
 }
+
+/// Owner of track and stations that have been pulled up. Their slots stay so that ids never move.
+pub const NOBODY: CompanyId = CompanyId::MAX;
 
 /// A stretch of track between two nodes.
 #[derive(Clone, Debug)]

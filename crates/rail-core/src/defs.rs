@@ -196,6 +196,8 @@ pub struct TierDef {
     pub maint_per_km_year: Money,
     /// Speed limit in mm/s.
     pub max_speed_mms: i64,
+    /// Heaviest axle the rail will bear, kg.
+    pub max_axle_kg: i64,
     /// First year available.
     pub intro_year: u16,
 }
@@ -226,6 +228,8 @@ pub struct LocoDef {
     pub retire_year: u16,
     /// Mass with tender, kg.
     pub mass_kg: i64,
+    /// Heaviest axle, kg: light rail cannot carry heavy engines.
+    pub axle_kg: i64,
     /// Starting tractive effort, newtons.
     pub te_n: i64,
     /// Sustained power at the rail, watts.

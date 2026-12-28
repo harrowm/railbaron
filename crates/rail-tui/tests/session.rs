@@ -113,6 +113,30 @@ fn a_game_can_be_saved_and_loaded() {
 }
 
 #[test]
+fn track_can_be_relaid_and_pulled_up() {
+    let mut app = App::new("england", 1, false).unwrap();
+    assert!(ask(&mut app, "line \"Wigan Pits\" Manchester wooden").contains("km of new line"));
+    ask(&mut app, "yes");
+    let relaid = ask(&mut app, "relay iron wigan manchester");
+    assert!(relaid.contains("relaid"), "{relaid}");
+    assert!(ask(&mut app, "relay iron").contains("already"));
+    assert!(ask(&mut app, "station Sheffield halt").contains("open"));
+    assert!(ask(&mut app, "demolish station sheffield").contains("gone"));
+    let up = ask(&mut app, "demolish line wigan manchester");
+    assert!(up.contains("pulled up"), "{up}");
+    ask(&mut app, "demolish station wigan");
+    for bad in [
+        "demolish",
+        "relay paper",
+        "station",
+        "demolish station nowhere",
+    ] {
+        assert!(!app.execute(bad).is_empty());
+    }
+    ask(&mut app, "map");
+}
+
+#[test]
 fn an_unknown_scenario_is_refused() {
     assert!(App::new("mars", 1, false).is_none());
 }

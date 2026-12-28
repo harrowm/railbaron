@@ -4,7 +4,9 @@
 //! station nodes bound blocks. When a block must be clear is decided in `running.rs`.
 
 use crate::num::{BP, Money, isqrt, mul_bp};
-use crate::world::{BlockId, CompanyId, Game, Node, NodeId, NodeKind, Reject, Segment, SegmentId};
+use crate::world::{
+    BlockId, CompanyId, Game, NOBODY, Node, NodeId, NodeKind, Reject, Segment, SegmentId,
+};
 use alloc::collections::BinaryHeap;
 use alloc::vec::Vec;
 use core::cmp::Reverse;
@@ -38,6 +40,111 @@ impl Game {
             Some(t) if t.intro_year <= self.year() => Ok(()),
             _ => Err(Reject::NotAvailable),
         }
+    }
+
+    /// The rail a company would ordinarily lay today: the second-lightest until steel arrives,
+    /// then steel. Lighter rail is a deliberate economy.
+    #[must_use]
+    pub fn standard_tier(&self) -> u8 {
+        let year = self.year();
+        (0u8..)
+            .zip(&self.defs.tiers)
+            .filter(|(_, t)| t.intro_year <= year)
+            .map(|(i, _)| i)
+            .last()
+            .unwrap_or(0)
+    }
+
+    fn own_segment(&self, c: CompanyId, seg: SegmentId) -> Result<Segment, Reject> {
+        let s = self
+            .w
+            .segments
+            .get(seg as usize)
+            .ok_or(Reject::NoSuchThing)?;
+        match s.owner {
+            o if o == c => Ok(s.clone()),
+            NOBODY => Err(Reject::NoSuchThing),
+            _ => Err(Reject::NotOwner),
+        }
+    }
+
+    /// Price of relaying a stretch with a heavier rail.
+    #[must_use]
+    pub fn relay_cost(&self, seg: SegmentId, tier: u8) -> Option<Money> {
+        let s = self.w.segments.get(seg as usize)?;
+        let t = self.defs.tiers.get(usize::from(tier))?;
+        // The formation is already there, so only the permanent way is paid for.
+        Some(s.len_m.saturating_mul(t.cost_per_km) / 1_000 * 3 / 5)
+    }
+
+    pub(crate) fn cmd_relay_track(
+        &mut self,
+        c: CompanyId,
+        seg: SegmentId,
+        tier: u8,
+    ) -> Result<(), Reject> {
+        let s = self.own_segment(c, seg)?;
+        self.tier_ok(tier)?;
+        if tier <= s.tier {
+            return Err(Reject::AlreadyDone);
+        }
+        let cost = self.relay_cost(seg, tier).ok_or(Reject::NoSuchThing)?;
+        self.spend(c, cost)?;
+        if let Some(s) = self.w.segments.get_mut(seg as usize) {
+            s.tier = tier;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn cmd_remove_track(&mut self, c: CompanyId, seg: SegmentId) -> Result<(), Reject> {
+        let s = self.own_segment(c, seg)?;
+        if self
+            .w
+            .on_seg
+            .get(seg as usize)
+            .is_some_and(|v| !v.is_empty())
+        {
+            return Err(Reject::Busy);
+        }
+        // A station may not be cut off while trains are booked to it.
+        for n in [s.a, s.b] {
+            if let Some(NodeKind::Station(st)) = self.w.nodes.get(n as usize).map(|n| n.kind) {
+                let last = self.w.node_adj.get(n as usize).is_none_or(|a| a.len() <= 1);
+                if last && self.booked(st) {
+                    return Err(Reject::Busy);
+                }
+            }
+        }
+        let salvage = self
+            .defs
+            .tiers
+            .get(usize::from(s.tier))
+            .map_or(0, |t| s.len_m.saturating_mul(t.cost_per_km) / 1_000 / 5);
+        for n in [s.a, s.b] {
+            if let Some(adj) = self.w.node_adj.get_mut(n as usize) {
+                adj.retain(|&x| x != seg);
+                let bare = adj.is_empty();
+                if let Some(node) = self.w.nodes.get_mut(n as usize) {
+                    if bare && node.kind == NodeKind::Signal {
+                        node.kind = NodeKind::Plain;
+                    }
+                }
+            }
+        }
+        if let Some(s) = self.w.segments.get_mut(seg as usize) {
+            s.owner = NOBODY;
+        }
+        self.earn(c, salvage);
+        self.compile_blocks();
+        Ok(())
+    }
+
+    /// True if any train is booked to call at a station.
+    pub(crate) fn booked(&self, station: u32) -> bool {
+        self.w
+            .trains
+            .values()
+            .any(|t| t.orders.iter().any(|o| o.station == station))
     }
 
     /// Prices a straight run of track between two tiles, or says why it cannot be built.
@@ -348,6 +455,26 @@ impl Game {
     /// Shortest way over a company's track by travel effort, as the nodes to visit after `from`.
     #[must_use]
     pub fn find_path(&self, company: CompanyId, from: NodeId, to: NodeId) -> Option<Vec<NodeId>> {
+        self.find_path_for(company, from, to, 0)
+    }
+
+    /// True if the rail of a segment will bear an axle of this weight.
+    pub(crate) fn bears(&self, s: &Segment, axle_kg: i64) -> bool {
+        self.defs
+            .tiers
+            .get(usize::from(s.tier))
+            .is_some_and(|t| t.max_axle_kg >= axle_kg)
+    }
+
+    /// As [`Game::find_path`], using only rail that will bear the given axle load.
+    #[must_use]
+    pub fn find_path_for(
+        &self,
+        company: CompanyId,
+        from: NodeId,
+        to: NodeId,
+        axle_kg: i64,
+    ) -> Option<Vec<NodeId>> {
         let n = self.w.nodes.len();
         if from as usize >= n || to as usize >= n {
             return None;
@@ -367,7 +494,7 @@ impl Game {
                 let Some(s) = self.w.segments.get(sid as usize) else {
                     continue;
                 };
-                if s.owner != company {
+                if s.owner != company || !self.bears(s, axle_kg) {
                     continue;
                 }
                 let v = if s.a == u { s.b } else { s.a };

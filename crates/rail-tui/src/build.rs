@@ -17,6 +17,7 @@ pub(crate) struct Scheme {
     /// Pieces of track still to lay.
     legs: Vec<[(i32, i32); 2]>,
     train: Option<(LocoId, Vec<WagonClass>)>,
+    tier: u8,
     cost: Money,
 }
 
@@ -71,12 +72,20 @@ impl App {
             .any(|s| s.owner == ME && ((s.a, s.b) == (a, b) || (s.a, s.b) == (b, a)))
     }
 
-    /// The newest engine that can be paid for, preferring power for the money.
-    fn suggested_loco(&self) -> Option<LocoId> {
+    /// The newest engine that can be paid for and that the rail will carry.
+    fn suggested_loco(&self, tier: u8) -> Option<LocoId> {
         let cash = self.game.world().companies.first().map_or(0, |c| c.cash);
         (0u16..)
             .zip(&self.game.defs().locos)
-            .filter(|(id, l)| self.game.loco_on_sale(*id).is_some() && l.cost <= cash / 3)
+            .filter(|(id, l)| {
+                let bears = self
+                    .game
+                    .defs()
+                    .tiers
+                    .get(usize::from(tier))
+                    .is_some_and(|t| t.max_axle_kg >= l.axle_kg);
+                bears && self.game.loco_on_sale(*id).is_some() && l.cost <= cash / 3
+            })
             .max_by_key(|(_, l)| (l.intro_year, l.power_w))
             .map(|(id, _)| id)
     }
@@ -86,7 +95,12 @@ impl App {
         from: &str,
         to: &str,
         train: Option<(&str, Option<i64>)>,
+        rail: Option<&str>,
     ) -> Result<String, String> {
+        let tier = match rail {
+            Some(name) => self.rail(name)?,
+            None => self.game.standard_tier(),
+        };
         let (from_name, from_tile) = self.place(from)?;
         let (to_name, to_tile) = self.place(to)?;
         let ends = [self.site(from_tile)?, self.site(to_tile)?];
@@ -104,7 +118,10 @@ impl App {
             if self.laid(p, q) {
                 continue;
             }
-            let e = self.game.estimate_track(p, q, 0).map_err(text::refusal)?;
+            let e = self
+                .game
+                .estimate_track(p, q, tier)
+                .map_err(text::refusal)?;
             track += e.cost;
             metres += e.len_m;
             legs.push([p, q]);
@@ -135,7 +152,7 @@ impl App {
                     .get(usize::from(res))
                     .ok_or("unknown goods")?;
                 let loco = self
-                    .suggested_loco()
+                    .suggested_loco(tier)
                     .ok_or("no engine is within your means")?;
                 let engine = self
                     .game
@@ -177,6 +194,7 @@ impl App {
                 ends,
                 legs,
                 train: consist,
+                tier,
                 cost,
             });
         }
@@ -198,7 +216,8 @@ impl App {
             }
         }
         for [from, to] in s.legs {
-            self.send(Command::BuildTrack { from, to, tier: 0 }, "")?;
+            let tier = s.tier;
+            self.send(Command::BuildTrack { from, to, tier }, "")?;
         }
         let ids = s.ends.map(|e| self.game.station_at_tile(e.0).unwrap_or(0));
         self.centre = s.ends[0].0;
@@ -332,5 +351,125 @@ impl App {
             });
         }
         self.send(Command::SetOrders { train, orders }, "Orders given.")
+    }
+
+    /// A grade of rail by name: wooden, iron or steel.
+    pub(crate) fn rail(&self, name: &str) -> Result<u8, String> {
+        let list: Vec<(String, u8)> = (0u8..)
+            .zip(&self.game.defs().tiers)
+            .map(|(i, t)| (t.name.to_string(), i))
+            .collect();
+        text::find(name, &list).map(|f| f.1)
+    }
+
+    /// My stretches of line along the way between two of my stations.
+    fn stretches(&self, from: &str, to: &str) -> Result<Vec<u32>, String> {
+        let (a, b) = (self.station(from)?, self.station(to)?);
+        let w = self.game.world();
+        let node = |s: u32| w.stations.get(s as usize).map(|s| s.node);
+        let (Some(a), Some(b)) = (node(a), node(b)) else {
+            return Err("no such station".into());
+        };
+        let path = self
+            .game
+            .find_path(ME, a, b)
+            .ok_or("your line does not join those")?;
+        let mut here = a;
+        let mut out = Vec::new();
+        for next in path {
+            out.extend(
+                (0u32..)
+                    .zip(&w.segments)
+                    .filter(|(_, s)| {
+                        s.owner == ME && [(here, next), (next, here)].contains(&(s.a, s.b))
+                    })
+                    .map(|(id, _)| id),
+            );
+            here = next;
+        }
+        Ok(out)
+    }
+
+    /// Relays the line between two stations, or all of it, with heavier rail.
+    pub(crate) fn relay(&mut self, rail: &str, ends: &[&str]) -> Result<String, String> {
+        let tier = self.rail(rail)?;
+        let chosen = match ends {
+            [] => (0u32..)
+                .zip(&self.game.world().segments)
+                .filter(|(_, s)| s.owner == ME)
+                .map(|(id, _)| id)
+                .collect(),
+            [from, to] => self.stretches(from, to)?,
+            _ => return Err("relay <rail> [station station]".into()),
+        };
+        let wanted: Vec<u32> = chosen
+            .into_iter()
+            .filter(|&id| {
+                self.game
+                    .world()
+                    .segments
+                    .get(id as usize)
+                    .is_some_and(|s| s.tier < tier)
+            })
+            .collect();
+        if wanted.is_empty() {
+            return Err("that line is already as good".into());
+        }
+        let cost: Money = wanted
+            .iter()
+            .filter_map(|&id| self.game.relay_cost(id, tier))
+            .sum();
+        if cost > self.game.world().companies.first().map_or(0, |c| c.cash) {
+            return Err(format!("relaying would cost {}", self.money(cost)));
+        }
+        for &segment in &wanted {
+            self.send(Command::RelayTrack { segment, tier }, "")?;
+        }
+        Ok(format!(
+            "{} stretch(es) relaid for {}.",
+            wanted.len(),
+            self.money(cost)
+        ))
+    }
+
+    /// Pulls up the line between two stations, or closes a station.
+    pub(crate) fn demolish(&mut self, args: &[&str]) -> Result<String, String> {
+        match args {
+            ["station", name] => {
+                let station = self.station(name)?;
+                self.send(Command::RemoveStation { station }, "The station is gone.")
+            }
+            ["line", from, to] => {
+                let all = self.stretches(from, to)?;
+                let mut gone = 0;
+                for segment in all {
+                    self.send(Command::RemoveTrack { segment }, "")?;
+                    gone += 1;
+                }
+                Ok(format!("{gone} stretch(es) pulled up."))
+            }
+            _ => Err("demolish station <name> | demolish line <station> <station>".into()),
+        }
+    }
+
+    /// Builds one station near a place.
+    pub(crate) fn found(&mut self, place: &str, size: Option<&str>) -> Result<String, String> {
+        let (_, at) = self.place(place)?;
+        let (tile, new) = self.site(at)?;
+        if !new {
+            return Err("you already have a station there".into());
+        }
+        let classes: Vec<(String, u8)> = (0u8..)
+            .zip(&self.game.defs().station_classes)
+            .map(|(i, c)| (c.name.to_string(), i))
+            .collect();
+        let class = match size {
+            Some(name) => text::find(name, &classes)?.1,
+            None => DEPOT,
+        };
+        self.send(
+            Command::BuildStation { tile, class },
+            "The station is open.",
+        )
     }
 }

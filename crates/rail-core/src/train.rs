@@ -168,6 +168,11 @@ impl Game {
                 if forward { s.b } else { s.a }
             }
         };
+        let axle = self
+            .defs
+            .locos
+            .get(usize::from(t.loco))
+            .map_or(0, |l| l.axle_kg);
         for o in orders.iter().chain(orders.first()) {
             let st = self
                 .w
@@ -176,6 +181,9 @@ impl Game {
                 .ok_or(Reject::BadOrders)?;
             if st.owner != c || self.find_path(c, from, st.node).is_none() {
                 return Err(Reject::BadOrders);
+            }
+            if self.find_path_for(c, from, st.node, axle).is_none() {
+                return Err(Reject::TooHeavy);
             }
             from = st.node;
         }

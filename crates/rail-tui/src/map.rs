@@ -1,7 +1,7 @@
 //! The map: terrain, track, signals, stations, works, towns and trains, drawn in characters.
 
 use crate::App;
-use rail_core::world::{NodeKind, TrainState};
+use rail_core::world::{NOBODY, NodeKind, TrainState};
 
 const VIEW_W: i32 = 76;
 const VIEW_H: i32 = 26;
@@ -71,7 +71,7 @@ impl App {
         };
         let tile = t.tile_m.max(1);
         let to_tile = |m: i64| i32::try_from(m / tile).unwrap_or(0);
-        for s in &w.segments {
+        for s in w.segments.iter().filter(|s| s.owner != NOBODY) {
             let (Some(a), Some(b)) = (w.nodes.get(s.a as usize), w.nodes.get(s.b as usize)) else {
                 continue;
             };
@@ -143,7 +143,7 @@ impl App {
                 },
             );
         }
-        for s in &w.stations {
+        for s in w.stations.iter().filter(|s| s.owner != NOBODY) {
             put(
                 s.tx,
                 s.ty,

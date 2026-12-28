@@ -100,6 +100,9 @@ impl Game {
         match cmd {
             Command::BuildTrack { from, to, tier } => self.cmd_build_track(c, *from, *to, *tier),
             Command::PlaceSignal { node } => self.cmd_place_signal(c, *node),
+            Command::RelayTrack { segment, tier } => self.cmd_relay_track(c, *segment, *tier),
+            Command::RemoveTrack { segment } => self.cmd_remove_track(c, *segment),
+            Command::RemoveStation { station } => self.cmd_remove_station(c, *station),
             Command::BuildSiding { segment } => self.cmd_build_siding(c, *segment),
             Command::BuyTrain {
                 station,

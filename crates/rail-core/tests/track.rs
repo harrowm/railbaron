@@ -323,3 +323,87 @@ fn trains_and_orders_are_checked() {
     assert!(g.world().block_count.iter().all(|&n| n == 0));
     assert!(g.world().on_seg.iter().all(Vec::is_empty));
 }
+
+#[test]
+fn rail_can_be_relaid_and_pulled_up_and_stations_closed() {
+    let mut sc = scenario();
+    sc.start_year = 1880;
+    let mut g = game(&sc);
+    g.submit(0, track((2, 5), (26, 5))).unwrap();
+    for x in [2, 26] {
+        let build = Command::BuildStation {
+            tile: (x, 5),
+            class: 1,
+        };
+        g.submit(0, build).unwrap();
+    }
+    assert_eq!(g.standard_tier(), 1);
+    let relay = |segment, tier| Command::RelayTrack { segment, tier };
+    assert_eq!(g.submit(0, relay(0, 0)), Err(Reject::AlreadyDone));
+    assert_eq!(g.submit(0, relay(0, 9)), Err(Reject::NotAvailable));
+    assert_eq!(g.submit(0, relay(9, 1)), Err(Reject::NoSuchThing));
+    assert_eq!(g.submit(1, relay(0, 1)), Err(Reject::NotOwner));
+    g.submit(0, relay(0, 1)).unwrap();
+    assert_eq!(g.world().segments[0].tier, 1);
+
+    let id = add_train(&mut g, 0, &[0, 1], 2);
+    let rip = Command::RemoveTrack { segment: 0 };
+    let raze = |station| Command::RemoveStation { station };
+    assert_eq!(g.submit(0, raze(1)), Err(Reject::Busy));
+    assert_eq!(g.submit(0, rip.clone()), Err(Reject::Busy));
+    g.submit(0, Command::SellTrain { train: id }).unwrap();
+    let cash = g.world().companies[0].cash;
+    g.submit(0, rip.clone()).unwrap();
+    g.submit(0, raze(1)).unwrap();
+    assert!(g.world().companies[0].cash > cash);
+    assert_eq!(g.submit(0, rip), Err(Reject::NoSuchThing));
+    assert_eq!(g.submit(0, raze(1)), Err(Reject::NoSuchThing));
+    assert_eq!(g.submit(1, raze(0)), Err(Reject::NotOwner));
+    assert_eq!(g.station_at_tile((26, 5)), None);
+
+    // The pulled-up line can be laid again, and the whole history replays.
+    g.submit(0, track((2, 5), (26, 5))).unwrap();
+    let save = g.save("test");
+    let text = save.to_text();
+    let loaded = rail_core::replay::SaveGame::from_text(&text).unwrap();
+    let again = Game::replay(defs(), &sc, &loaded).unwrap();
+    assert_eq!(again.state_hash(), g.state_hash());
+}
+
+#[test]
+fn an_engine_too_heavy_for_the_rail_is_refused_until_it_is_relaid() {
+    let mut d = defs();
+    d.tiers[0].max_axle_kg = 10_000;
+    let mut sc = scenario();
+    sc.start_year = 1880;
+    let mut g = Game::new(d, &sc, 1);
+    g.submit(0, track((2, 5), (26, 5))).unwrap();
+    for x in [2, 26] {
+        let build = Command::BuildStation {
+            tile: (x, 5),
+            class: 1,
+        };
+        g.submit(0, build).unwrap();
+    }
+    let buy = Command::BuyTrain {
+        station: 0,
+        loco: 1,
+        wagons: vec![WagonClass::Box],
+    };
+    g.submit(0, buy).unwrap();
+    let orders = [0, 1].map(|station| Order {
+        station,
+        mode: LoadMode::IfAvailable,
+    });
+    let set = Command::SetOrders {
+        train: 1,
+        orders: orders.to_vec(),
+    };
+    assert_eq!(g.submit(0, set.clone()), Err(Reject::TooHeavy));
+    let relay = Command::RelayTrack {
+        segment: 0,
+        tier: 1,
+    };
+    g.submit(0, relay).unwrap();
+    g.submit(0, set).unwrap();
+}

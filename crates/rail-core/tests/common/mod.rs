@@ -55,6 +55,7 @@ pub fn defs() -> Definitions {
         intro_year: 1800,
         retire_year: 1960,
         mass_kg,
+        axle_kg: mass_kg / 5,
         te_n,
         power_w,
         max_speed_mms,
@@ -159,6 +160,7 @@ pub fn defs() -> Definitions {
                 cost_per_km: 2_000,
                 maint_per_km_year: 100,
                 max_speed_mms: 20_000,
+                max_axle_kg: 40_000,
                 intro_year: 1800,
             },
             TierDef {
@@ -166,6 +168,7 @@ pub fn defs() -> Definitions {
                 cost_per_km: 3_000,
                 maint_per_km_year: 100,
                 max_speed_mms: 45_000,
+                max_axle_kg: 40_000,
                 intro_year: 1870,
             },
         ],

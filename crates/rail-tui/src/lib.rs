@@ -35,8 +35,10 @@ const HELP: &str = "\
 LOOK      map [place]      pan n|s|e|w     ideas           places [word]   info <place>
           stations         trains          money           rivals          locos
 BUILD     service <from> <to> <goods> [wagons]   quote a line, stations and a train, then `yes`
-          line <from> <to>                       quote line and stations only
-          signal <x> <y>   siding <x> <y>        enlarge <station>
+          line <from> <to> [rail]                quote line and stations only
+          station <place> [halt|depot|terminal]  enlarge <station>
+          signal <x> <y>   siding <x> <y>        relay <wooden|iron|steel> [station station]
+          demolish line <station> <station>      demolish station <station>
 TRAINS    buy <station> <engine#> <wagons> <goods>     orders <train#> <station> <station>.. [full]
           sell <train#>    fit <train#> <upgrade#>
 MONEY     borrow <amount>  repay <amount>  tariff <percent>
@@ -208,19 +210,28 @@ impl App {
                     return Err("service <from> <to> <goods> [wagons]".into());
                 };
                 let wagons = args.get(3).map(|_| number(3)).transpose()?;
-                self.quote(from, to, Some((goods, wagons)))?
+                self.quote(from, to, Some((goods, wagons)), None)?
             }
             "line" => {
-                let [from, to] = args else {
-                    return Err("line <from> <to>".into());
+                let [from, to, ..] = args else {
+                    return Err("line <from> <to> [rail]".into());
                 };
-                self.quote(from, to, None)?
+                self.quote(from, to, None, args.get(2).copied())?
             }
             "yes" | "y" => self.confirm()?,
             "signal" | "siding" => {
                 let tile = (small(number(0)?)?, small(number(1)?)?);
                 self.signal_or_siding(verb == "siding", tile)?
             }
+            "station" => self.found(
+                args.first().ok_or("station <place> [size]")?,
+                args.get(1).copied(),
+            )?,
+            "relay" => self.relay(
+                args.first().ok_or("relay <rail> [station station]")?,
+                args.get(1..).unwrap_or(&[]),
+            )?,
+            "demolish" => self.demolish(args)?,
             "enlarge" => self.enlarge(args.first().ok_or("enlarge <station>")?)?,
             "buy" => {
                 let [station, _, _, goods] = args else {

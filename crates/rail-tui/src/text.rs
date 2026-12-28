@@ -47,6 +47,7 @@ pub(crate) fn refusal(r: Reject) -> String {
         Reject::BadOrders => "those stops are not all yours and joined by your track",
         Reject::BadAmount => "that amount is not allowed",
         Reject::AlreadyDone => "that has been done already",
+        Reject::TooHeavy => "that engine is too heavy for the rail on the way; `relay` it first",
     };
     format!("Refused: {why}.")
 }

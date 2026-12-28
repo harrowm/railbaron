@@ -3,7 +3,9 @@
 
 use crate::defs::{ResourceId, StationClassDef};
 use crate::num::{BP, Money, TICKS_PER_DAY};
-use crate::world::{Batch, CompanyId, Game, Node, NodeId, NodeKind, Reject, Station, StationId};
+use crate::world::{
+    Batch, CompanyId, Game, NOBODY, Node, NodeId, NodeKind, Reject, Station, StationId,
+};
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -43,8 +45,49 @@ impl Game {
         self.w
             .stations
             .iter()
-            .position(|s| (s.tx, s.ty) == tile)
+            .position(|s| s.owner != NOBODY && (s.tx, s.ty) == tile)
             .and_then(|i| u32::try_from(i).ok())
+    }
+
+    pub(crate) fn cmd_remove_station(&mut self, c: CompanyId, id: StationId) -> Result<(), Reject> {
+        let st = self
+            .w
+            .stations
+            .get(id as usize)
+            .ok_or(Reject::NoSuchThing)?;
+        if st.owner == NOBODY {
+            return Err(Reject::NoSuchThing);
+        }
+        if st.owner != c {
+            return Err(Reject::NotOwner);
+        }
+        if !st.docked.is_empty() || self.booked(id) {
+            return Err(Reject::Busy);
+        }
+        let (node, class) = (st.node, st.class);
+        let salvage = self
+            .defs
+            .station_classes
+            .get(usize::from(class))
+            .map_or(0, |d| d.cost / 4);
+        for ind in &mut self.w.industries {
+            ind.stations.retain(|&s| s != id);
+        }
+        for city in &mut self.w.cities {
+            city.stations.retain(|&s| s != id);
+        }
+        if let Some(st) = self.w.stations.get_mut(id as usize) {
+            st.owner = NOBODY;
+            st.warehouse.clear();
+            st.industries.clear();
+            st.cities.clear();
+        }
+        if let Some(n) = self.w.nodes.get_mut(node as usize) {
+            n.kind = NodeKind::Plain;
+        }
+        self.earn(c, salvage);
+        self.compile_blocks();
+        Ok(())
     }
 
     fn station_price(&self, class: u8) -> Result<Money, Reject> {
