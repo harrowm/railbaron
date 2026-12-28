@@ -1,7 +1,7 @@
 //! What a carrier is paid: distance, market saturation, freshness, the era and the company's
 //! tariff. Every term is a pure integer function (plan 3.5).
 
-use crate::defs::{Category, Perish};
+use crate::defs::{Category, Perish, Regions};
 use crate::num::{BP, Money, mul_bp};
 
 /// Distance factor per 100 km, in basis points. Freight earns a terminal charge on top of the
@@ -49,6 +49,40 @@ pub fn era_bp(year: u16) -> i64 {
     BP + i64::from(year.saturating_sub(1830)) * 30
 }
 
+/// What a passenger will pay, by the year, for want of another way to travel: a premium while the
+/// railway has no rival, falling as motor cars and buses take to the roads. America took to the
+/// car some years before Britain. Goods are not affected.
+#[must_use]
+pub fn travel_bp(category: Category, year: u16, region: Regions) -> i64 {
+    const CURVE: [(u16, i64); 7] = [
+        (1830, 14_000),
+        (1870, 12_500),
+        (1900, 11_000),
+        (1920, 9_000),
+        (1935, 7_000),
+        (1950, 5_500),
+        (1960, 4_500),
+    ];
+    if category != Category::Passenger {
+        return BP;
+    }
+    let year = if region == Regions::USA {
+        year.saturating_add(8)
+    } else {
+        year
+    };
+    let mut last = CURVE[0];
+    for point in CURVE {
+        if year <= point.0 {
+            let span = i64::from(point.0 - last.0).max(1);
+            let into = i64::from(year.saturating_sub(last.0));
+            return last.1 + (point.1 - last.1) * into / span;
+        }
+        last = point;
+    }
+    last.1
+}
+
 /// Payment for a delivery.
 #[must_use]
 pub fn payout(units: u32, base_price: Money, factors_bp: [i64; 5]) -> Money {
@@ -80,6 +114,20 @@ mod tests {
         assert_eq!(distance_bp(80_000, Passenger), 8_000);
         assert_eq!(distance_bp(300_000, Passenger), 19_000);
         assert_eq!(distance_bp(500_000, Passenger), 24_000);
+    }
+
+    #[test]
+    fn fares_fall_as_the_motor_car_arrives() {
+        use Category::{Passenger, Raw};
+        let fare = |year| travel_bp(Passenger, year, Regions::ENGLAND);
+        assert_eq!(fare(1830), 14_000);
+        assert_eq!(fare(1850), 13_250);
+        assert_eq!(fare(1960), 4_500);
+        assert_eq!(fare(2000), 4_500);
+        assert_eq!(fare(1700), 14_000);
+        assert!((1830..1960).all(|y| fare(y + 1) <= fare(y)));
+        assert!(travel_bp(Passenger, 1925, Regions::USA) < fare(1925));
+        assert_eq!(travel_bp(Raw, 1960, Regions::ENGLAND), BP);
     }
 
     #[test]

@@ -290,7 +290,10 @@ impl Game {
             pricing::distance_bp(distance, category),
             demand,
             pricing::freshness_bp(perish, age),
-            pricing::era_bp(self.year()),
+            mul_bp(
+                pricing::era_bp(self.year()),
+                pricing::travel_bp(category, self.year(), self.region),
+            ),
             tariff,
         ];
         let terms = self

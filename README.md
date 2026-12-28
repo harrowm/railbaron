@@ -33,6 +33,9 @@ month                                  run on, with a summary
 trains    money    rivals    help
 ```
 
+Passenger fares are high while the railway has no rival and fall as motor cars arrive, sooner in
+America than in Britain.
+
 ## Game logs
 
 Every game played in the terminal is logged to `logs/`, with your commands and the rivals'. The log is

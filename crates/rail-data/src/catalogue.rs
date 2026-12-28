@@ -19,7 +19,7 @@ type Res = (&'static str, Category, i64, WagonClass, u16, bool, Regions);
 
 #[rustfmt::skip]
 const RESOURCES: &[Res] = &[
-    ("Passengers", Passenger, 150, WagonClass::Passenger, 1825, true, B),
+    ("Passengers", Passenger, 170, WagonClass::Passenger, 1825, true, B),
     ("Mail", Mail, 500, MailVan, 1830, true, B),
     ("Coal", Raw, 160, OpenHopper, 1825, true, B),
     ("Sheep", Raw, 260, Livestock, 1825, false, B),
@@ -295,8 +295,8 @@ pub fn definitions(region: Regions) -> Definitions {
             max_bridge_m: if usa { 100_000 } else { 16_000 },
             signal_cost: 30_000,
             bankrupt_days: 180,
-            pax_per_100k: 4,
-            mail_per_100k: 1,
+            pax_per_100k: 28,
+            mail_per_100k: 5,
         },
     }
 }

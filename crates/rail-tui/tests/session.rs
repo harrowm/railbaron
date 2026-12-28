@@ -57,11 +57,13 @@ fn every_command_answers_sensibly() {
         ask(&mut app, line);
     }
     assert!(ask(&mut app, "line \"Wigan Pits\" Manchester").contains("km of new line"));
-    ask(&mut app, "yes");
+    let built = ask(&mut app, "yes");
+    let second = built.split(" and ").nth(1).unwrap();
+    let there = second.split(['(', ')']).nth(1).unwrap().to_string();
     let bought = ask(&mut app, "buy wigan 0 2 coal");
     // Rivals have already taken some train numbers.
     let train: u32 = bought.split_whitespace().nth(1).unwrap().parse().unwrap();
-    let ordered = ask(&mut app, &format!("orders {train} wigan manchester full"));
+    let ordered = ask(&mut app, &format!("orders {train} wigan {there} full"));
     assert!(ordered.contains("Orders given"), "{bought} / {ordered}");
     ask(&mut app, "enlarge wigan");
     ask(&mut app, "siding 29 48");

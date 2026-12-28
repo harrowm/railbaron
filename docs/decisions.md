@@ -62,3 +62,6 @@ Each decision made while building, with the reason. Newest last.
   resolve by the order of `Due`, then by id, so replays match. A run between junctions is worked out
   once when the train sets off; waiting trains are woken by whatever releases them. This replaces
   per-minute updating. Company turns are core events that the computer players act on.
+- D25: Passenger pay follows a curve by year (`pricing::travel_bp`): a premium in 1830, falling with the
+  motor car, eight years sooner in the USA. Goods are not affected. The curve's points are estimates.
+  Rivals prefer a paying passenger route while under a third of their trains carry people.

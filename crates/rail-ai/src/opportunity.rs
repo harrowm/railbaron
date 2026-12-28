@@ -47,11 +47,30 @@ impl Ai {
         });
         // Nothing that cannot pay for its trains, fuel and capital with a margin to spare.
         schemes.retain(|s| s.yearly > s.running * 3 / 2 + s.rough_cost / 10);
+        // A railway carries people: while fewer than a third of the trains do, a passenger
+        // route that pays goes to the front of the queue.
+        if self.wants_passengers(game) {
+            schemes.sort_by_key(|s| !is_passengers(game, s.res));
+        }
         for s in schemes.into_iter().take(SHORT_LIST) {
             if self.try_build(game, s) {
                 return;
             }
         }
+    }
+
+    fn wants_passengers(&self, game: &Game) -> bool {
+        let coach = WagonClass::Passenger;
+        let mine = game
+            .world()
+            .trains
+            .values()
+            .filter(|t| t.owner == self.company);
+        let (all, carrying) = mine.fold((0, 0), |(all, carrying), t| {
+            let people = t.wagons.iter().any(|w| w.class == coach);
+            (all + 1, carrying + usize::from(people))
+        });
+        carrying * 3 <= all
     }
 
     /// What could be laid out on a new scheme, borrowing included.
@@ -151,7 +170,13 @@ impl Ai {
                 let per_day = carried.saturating_mul(def.base_price)
                     * pricing::distance_bp(dist, def.category)
                     / BP;
-                let mut yearly = per_day * 365 * weight / BP * pricing::era_bp(year) / BP;
+                let mut yearly = per_day * 365 * weight / BP * pricing::era_bp(year) / BP
+                    * pricing::travel_bp(def.category, year, game.region())
+                    / BP;
+                // People travel both ways, so a passenger train earns on the return as well.
+                if def.category == Category::Passenger {
+                    yearly = yearly * 13 / 10;
+                }
                 if self.holds_stock(game, res, from) {
                     yearly = yearly * 3 / 2;
                 }
@@ -510,6 +535,13 @@ impl Ai {
         game.submit(c, Command::SetOrders { train: id, orders })
             .is_ok()
     }
+}
+
+fn is_passengers(game: &Game, res: u16) -> bool {
+    game.defs()
+        .resources
+        .get(usize::from(res))
+        .is_some_and(|r| r.category == Category::Passenger)
 }
 
 /// True if two tiles are within `r` of each other.

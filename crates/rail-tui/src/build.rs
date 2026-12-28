@@ -221,7 +221,15 @@ impl App {
         }
         let ids = s.ends.map(|e| self.game.station_at_tile(e.0).unwrap_or(0));
         self.centre = s.ends[0].0;
-        let mut out = String::from("Built.");
+        // Say what the stations are called: a crowded town may lend its name to someone else.
+        let named = ids.map(|id| {
+            self.game
+                .world()
+                .stations
+                .get(id as usize)
+                .map_or_else(String::new, |st| format!("{} (s{id})", st.name))
+        });
+        let mut out = format!("Built: {} and {}.", named[0], named[1]);
         if let Some((loco, wagons)) = s.train {
             let train = self.game.world().next_train;
             self.send(

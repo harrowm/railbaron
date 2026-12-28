@@ -10,7 +10,7 @@ use rail_core::world::{Event, Game};
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: railbaron-cli [--scenario england|usa] [--years N | --ticks N] \
-[--level NAME] [--seed N] [--every YEARS] [--routes] [--seeds N] [--replay FILE [--analyse OUT]]";
+[--level NAME] [--seed N] [--every YEARS] [--routes] [--seeds N] [--save FILE] [--replay FILE [--analyse OUT]]";
 
 struct Options {
     scenario: String,
@@ -22,6 +22,7 @@ struct Options {
     seeds: u64,
     replay: Option<String>,
     analyse: Option<String>,
+    save: Option<String>,
 }
 
 fn options() -> Option<Options> {
@@ -35,6 +36,7 @@ fn options() -> Option<Options> {
         seeds: 0,
         replay: None,
         analyse: None,
+        save: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
@@ -55,6 +57,7 @@ fn options() -> Option<Options> {
             "--seeds" => o.seeds = args.next()?.parse().ok()?,
             "--replay" => o.replay = Some(args.next()?),
             "--analyse" => o.analyse = Some(args.next()?),
+            "--save" => o.save = Some(args.next()?),
             _ => return None,
         }
     }
@@ -153,6 +156,9 @@ fn run(o: &Options) -> Result<(), String> {
     let sidings = g.world().segments.iter().filter(|s| s.siding).count();
     println!("head-on meets {meets}, sidings {sidings}");
     println!("state hash {:016x}", g.state_hash());
+    if let Some(path) = &o.save {
+        std::fs::write(path, g.save(&key).to_text()).map_err(|e| format!("{path}: {e}"))?;
+    }
     Ok(())
 }
 
