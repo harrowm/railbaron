@@ -1,6 +1,9 @@
 //! A small flat test world: a sheep farm, wool mill, cloth mill and town in a line, plus a colliery.
 #![allow(dead_code)]
 
+extern crate alloc;
+
+use alloc::vec;
 use rail_core::defs::*;
 
 pub const SHEEP: u16 = 0;

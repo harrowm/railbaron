@@ -9,9 +9,21 @@
 
 extern crate alloc;
 
+// Unit tests share the integration tests' world, which names the crate from outside.
+#[cfg(test)]
+extern crate self as rail_core;
+#[cfg(test)]
+mod economy_tests;
+#[cfg(test)]
+#[path = "../tests/common/mod.rs"]
+mod testbed;
+
 mod company;
 pub mod defs;
+pub mod industry;
 pub mod num;
+pub mod pricing;
 pub mod replay;
 pub mod sim;
+pub mod station;
 pub mod world;

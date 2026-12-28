@@ -16,6 +16,26 @@ impl Game {
             .ok_or(Reject::BadCompany)
     }
 
+    /// Pays for something the company chooses to buy.
+    pub(crate) fn spend(&mut self, c: CompanyId, amount: Money) -> Result<(), Reject> {
+        let co = self.company_mut(c)?;
+        if amount < 0 || co.cash < amount {
+            return Err(Reject::CannotAfford);
+        }
+        co.cash -= amount;
+        co.spend_year = co.spend_year.saturating_add(amount);
+        Ok(())
+    }
+
+    // Trains call this from M4.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn earn(&mut self, c: CompanyId, amount: Money) {
+        if let Ok(co) = self.company_mut(c) {
+            co.cash = co.cash.saturating_add(amount);
+            co.income_year = co.income_year.saturating_add(amount);
+        }
+    }
+
     pub(crate) fn cmd_take_loan(&mut self, c: CompanyId, amount: Money) -> Result<(), Reject> {
         let max = self.defs.rules.max_loan;
         let co = self.company_mut(c)?;

@@ -38,6 +38,10 @@ impl Game {
     /// Advances the world by one game minute.
     pub fn tick(&mut self) -> TickReport {
         self.w.tick += 1;
+        self.produce();
+        if self.w.tick % 60 == 0 {
+            self.ship_output();
+        }
         if self.w.tick % TICKS_PER_DAY == 0 {
             self.daily();
         }
@@ -93,6 +97,10 @@ impl Game {
 
     fn apply(&mut self, c: CompanyId, cmd: &Command) -> Result<(), Reject> {
         match cmd {
+            Command::BuildStation { tile, class } => self.cmd_build_station(c, *tile, *class),
+            Command::UpgradeStation { station, class } => {
+                self.cmd_upgrade_station(c, *station, *class)
+            }
             Command::TakeLoan { amount } => self.cmd_take_loan(c, *amount),
             Command::RepayLoan { amount } => self.cmd_repay_loan(c, *amount),
             Command::SetTariff { bp } => self.cmd_set_tariff(c, *bp),
@@ -100,7 +108,9 @@ impl Game {
         }
     }
 
-    fn daily(&mut self) {}
+    fn daily(&mut self) {
+        self.town_day();
+    }
 
     fn yearly(&mut self) {
         let year = self.year();
@@ -110,6 +120,7 @@ impl Game {
                 self.events.push(Event::Milestone { year, title });
             }
         }
+        self.grow();
         for c in &mut self.w.companies {
             c.income_last = core::mem::take(&mut c.income_year);
             c.spend_last = core::mem::take(&mut c.spend_year);
