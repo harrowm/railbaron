@@ -269,7 +269,12 @@ impl Game {
             pricing::era_bp(self.year()),
             tariff,
         ];
-        let paid = pricing::payout(units, base_price, factors);
+        let terms = self
+            .w
+            .companies
+            .get(company as usize)
+            .map_or(BP, |c| c.handicap.income_bp);
+        let paid = mul_bp(pricing::payout(units, base_price, factors), terms);
         self.earn(company, paid);
         self.events.push(Event::Delivered {
             company,

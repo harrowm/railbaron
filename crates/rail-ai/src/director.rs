@@ -129,8 +129,13 @@ impl Director {
     /// Lets whoever is due think, then advances the world one minute.
     pub fn tick(&mut self, game: &mut Game) -> TickReport {
         let now = game.world().tick;
-        let period = THINK_DAYS * TICKS_PER_DAY;
         for ai in &mut self.ais {
+            let days = game
+                .world()
+                .companies
+                .get(ai.company as usize)
+                .map_or(0, |c| u64::from(c.handicap.think_days));
+            let period = if days == 0 { THINK_DAYS } else { days } * TICKS_PER_DAY;
             // Staggered so that no two companies act in the same minute.
             if now % period == u64::from(ai.company) * TICKS_PER_DAY {
                 ai.think(game);

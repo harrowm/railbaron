@@ -1,7 +1,7 @@
 //! England (with Wales and southern Scotland), 1830 to 1960: compact, crowded and hilly.
 
 use crate::map::{Point, Projection, Range, Town, Works};
-use rail_core::defs::{CompanyInit, Milestone, Regions, ScenarioDef};
+use rail_core::defs::{CompanyInit, Handicap, Milestone, Regions, ScenarioDef};
 
 const MAP: Projection = Projection {
     west: -600,
@@ -64,6 +64,7 @@ pub(crate) fn scenario() -> ScenarioDef {
         is_ai,
         profile,
         cash: 30_000_000,
+        handicap: Handicap::NONE,
     };
     let milestone = |year, title| Milestone { year, title };
     let mut sc = ScenarioDef {

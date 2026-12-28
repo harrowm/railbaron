@@ -213,6 +213,7 @@ pub fn scenario_with(height: impl Fn(i32, i32) -> i16) -> ScenarioDef {
         is_ai,
         profile: 0,
         cash: 3_000_000,
+        handicap: Handicap::NONE,
     };
     let industry = |kind, name, x, y| IndustryInit { kind, name, x, y };
     ScenarioDef {

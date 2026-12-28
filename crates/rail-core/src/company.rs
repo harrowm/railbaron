@@ -44,7 +44,7 @@ impl Game {
     }
 
     pub(crate) fn cmd_take_loan(&mut self, c: CompanyId, amount: Money) -> Result<(), Reject> {
-        let max = self.defs.rules.max_loan;
+        let max = self.credit_limit(c);
         let co = self.company_mut(c)?;
         if amount <= 0 || co.loan.saturating_add(amount) > max {
             return Err(Reject::BadAmount);
@@ -52,6 +52,17 @@ impl Game {
         co.loan += amount;
         co.cash = co.cash.saturating_add(amount);
         Ok(())
+    }
+
+    /// The most a company may owe.
+    #[must_use]
+    pub fn credit_limit(&self, c: CompanyId) -> Money {
+        let terms = self
+            .w
+            .companies
+            .get(c as usize)
+            .map_or(0, |co| co.handicap.credit_bp);
+        mul_bp(self.defs.rules.max_loan, terms)
     }
 
     pub(crate) fn cmd_repay_loan(&mut self, c: CompanyId, amount: Money) -> Result<(), Reject> {
@@ -105,6 +116,37 @@ impl Game {
             .fold(track, Money::saturating_add)
     }
 
+    /// Cash less debt, plus what the line, stations and fleet cost to provide (engines and wagons
+    /// at half, being second hand). This is the score of the game.
+    #[must_use]
+    pub fn net_worth(&self, c: CompanyId) -> Money {
+        let Some(co) = self.w.companies.get(c as usize) else {
+            return 0;
+        };
+        let track = self.w.segments.iter().filter(|s| s.owner == c).map(|s| {
+            let per_km = self
+                .defs
+                .tiers
+                .get(usize::from(s.tier))
+                .map_or(0, |t| t.cost_per_km);
+            s.len_m.saturating_mul(per_km) / 1_000
+        });
+        let stations = self.w.stations.iter().filter(|s| s.owner == c).map(|s| {
+            self.defs
+                .station_classes
+                .get(usize::from(s.class))
+                .map_or(0, |k| k.cost)
+        });
+        let fleet = self.w.trains.values().filter(|t| t.owner == c).map(|t| {
+            let classes: alloc::vec::Vec<_> = t.wagons.iter().map(|w| w.class).collect();
+            self.train_price(t.loco, &classes) / 2
+        });
+        track
+            .chain(stations)
+            .chain(fleet)
+            .fold(co.cash.saturating_sub(co.loan), Money::saturating_add)
+    }
+
     /// Wages, oil and repairs for every engine a company has at work.
     fn running_costs(&self, c: CompanyId) -> Money {
         self.w
@@ -131,9 +173,13 @@ impl Game {
             if co.bankrupt {
                 continue;
             }
-            let interest = mul_bp(co.loan, self.defs.rules.loan_rate_bp) / days;
-            let standing = (self.upkeep_year(c) / days).saturating_add(interest);
-            let due = standing.saturating_add(self.running_costs(c));
+            let terms = co.handicap;
+            let interest = mul_bp(
+                mul_bp(co.loan, self.defs.rules.loan_rate_bp),
+                terms.interest_bp,
+            ) / days;
+            let works = (self.upkeep_year(c) / days).saturating_add(self.running_costs(c));
+            let due = mul_bp(works, terms.cost_bp).saturating_add(interest);
             self.charge(c, due);
             let limit = self.defs.rules.bankrupt_days;
             let Some(co) = self.w.companies.get_mut(i) else {

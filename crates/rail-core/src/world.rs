@@ -1,7 +1,9 @@
 //! World state: terrain, track, stations, industries, cities, companies and trains, plus the
 //! `Game` that owns them, the `Command` and `Event` vocabularies and the read-only snapshot.
 
-use crate::defs::{Definitions, LocoId, Regions, ResourceId, ScenarioDef, UpgradeId, WagonClass};
+use crate::defs::{
+    Definitions, Handicap, LocoId, Regions, ResourceId, ScenarioDef, UpgradeId, WagonClass,
+};
 use crate::num::{Hasher, Money, Rng, TICKS_PER_DAY, TICKS_PER_YEAR};
 use crate::replay::LogEntry;
 use alloc::collections::BTreeMap;
@@ -526,6 +528,8 @@ pub struct Company {
     pub income_last: Money,
     /// Spending last year.
     pub spend_last: Money,
+    /// Terms it trades on.
+    pub handicap: Handicap,
 }
 
 /// A loaded wagon.
@@ -769,6 +773,7 @@ impl Game {
                 spend_year: 0,
                 income_last: 0,
                 spend_last: 0,
+                handicap: c.handicap,
             })
             .collect();
         let w = World {
@@ -1021,7 +1026,8 @@ mod tests {
                 name: "a",
                 is_ai: false,
                 profile: 0,
-                cash: 0
+                cash: 0,
+                handicap: Handicap::NONE,
             }],
             milestones: Vec::new(),
         };

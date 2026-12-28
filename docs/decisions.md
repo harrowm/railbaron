@@ -40,3 +40,17 @@ Each decision made while building, with the reason. Newest last.
 - **D18 AI limits and open balance points.** A rival keeps at most three trains through any point of its own line,
   because single lines gridlock beyond that. Still to tune: American companies grow very rich, and English ones
   level off early and can fail.
+
+## Track, operating and difficulty (2026-12-28)
+
+- D19: Rail has three tiers, each with an axle-load limit. Engines refuse rail too light for them.
+  Pulled-up track and stations keep their slot, owned by nobody, so that ids never move.
+- D20: Trains going the same way queue with a headway; this replaces D15. Double track is a second
+  segment with each running one way. Curves cap speed at the node. A leg too steep to grade is bored if
+  its two ends are within the grade limit.
+- D21: Difficulty changes the player's cash, takings, costs, interest and credit, and how often rivals
+  think. Rivals never get money or takings the player could not have. The level is part of the scenario
+  name (`england@steep`), so saves carry it.
+- D22: Balance is measured by net worth over several seeds, the seat taking each temperament in turn.
+  The levels rank correctly on average. Seeds differ little and single games can still cross over, so the
+  figures are a first pass, not a tuned result.

@@ -26,7 +26,7 @@ impl App {
             .world()
             .companies
             .first()
-            .map_or(0, |c| c.cash + self.game.defs().rules.max_loan - c.loan);
+            .map_or(0, |c| c.cash + self.game.credit_limit(ME) - c.loan);
         let mut ideas = rail_ai::ideas(&self.game, ME, 200);
         ideas.retain(|i| i.cost <= means);
         ideas.truncate(10);
@@ -236,17 +236,18 @@ impl App {
         };
         format!(
             "{}\n  cash {}   debt {} (limit {})   tariff {}%\n  this year: took {}, spent {}\n  \
-             last year: took {}, spent {}\n  line and station upkeep {} a year",
+             last year: took {}, spent {}\n  line and station upkeep {} a year   net worth {}",
             c.name,
             self.money(c.cash),
             self.money(c.loan),
-            self.money(self.game.defs().rules.max_loan),
+            self.money(self.game.credit_limit(ME)),
             c.tariff_bp / 100,
             self.money(c.income_year),
             self.money(c.spend_year),
             self.money(c.income_last),
             self.money(c.spend_last),
             self.money(self.game.upkeep_year(ME)),
+            self.money(self.game.net_worth(ME)),
         )
     }
 
@@ -258,10 +259,10 @@ impl App {
             let stations = w.stations.iter().filter(|s| s.owner == id).count();
             let _ = writeln!(
                 out,
-                "  {:<22} cash {:>10}  debt {:>10}  trains {trains:>3}  stations {stations:>3}{}",
+                "  {:<22} worth {:>10}  cash {:>10}  trains {trains:>3}  stations {stations:>3}{}",
                 c.name,
+                self.money(self.game.net_worth(id)),
                 self.money(c.cash),
-                self.money(c.loan),
                 if c.bankrupt { "  BANKRUPT" } else { "" }
             );
         }

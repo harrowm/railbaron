@@ -1,14 +1,14 @@
 //! Headless runner: every company computer-run, with a balance report and the final state hash.
 //! It can also replay a save and check that it reaches the same state.
 
-use rail_ai::Director;
+use rail_ai::{Director, Profile};
 use rail_core::num::{TICKS_PER_DAY, TICKS_PER_YEAR};
 use rail_core::replay::SaveGame;
 use rail_core::world::{Event, Game};
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: railbaron-cli [--scenario england|usa] [--years N | --ticks N] \
-[--seed N] [--every YEARS] [--routes] [--replay FILE]";
+[--level NAME] [--seed N] [--every YEARS] [--routes] [--seeds N] [--replay FILE]";
 
 struct Options {
     scenario: String,
@@ -16,6 +16,8 @@ struct Options {
     seed: u64,
     every: u64,
     routes: bool,
+    level: String,
+    seeds: u64,
     replay: Option<String>,
 }
 
@@ -26,6 +28,8 @@ fn options() -> Option<Options> {
         seed: 1,
         every: 10,
         routes: false,
+        level: "rising".into(),
+        seeds: 0,
         replay: None,
     };
     let mut args = std::env::args().skip(1);
@@ -43,6 +47,8 @@ fn options() -> Option<Options> {
             "--seed" => o.seed = args.next()?.parse().ok()?,
             "--every" => o.every = args.next()?.parse::<u64>().ok()?.max(1),
             "--routes" => o.routes = true,
+            "--level" => o.level = args.next()?,
+            "--seeds" => o.seeds = args.next()?.parse().ok()?,
             "--replay" => o.replay = Some(args.next()?),
             _ => return None,
         }
@@ -102,7 +108,11 @@ fn run(o: &Options) -> Result<(), String> {
         println!("state hash {:016x}", g.state_hash());
         return Ok(());
     }
-    let mut g = rail_data::new_game(&o.scenario, o.seed).ok_or("unknown scenario")?;
+    let key = format!("{}@{}", o.scenario, o.level);
+    if o.seeds > 0 {
+        return balance(o, &key);
+    }
+    let mut g = rail_data::new_game(&key, o.seed).ok_or("unknown scenario or level")?;
     let mut director = Director::new(&g, true);
     let mut delivered = 0u64;
     let mut meets = 0u64;
@@ -128,6 +138,90 @@ fn run(o: &Options) -> Result<(), String> {
     let sidings = g.world().segments.iter().filter(|s| s.siding).count();
     println!("head-on meets {meets}, sidings {sidings}");
     println!("state hash {:016x}", g.state_hash());
+    Ok(())
+}
+
+/// How one seed turned out.
+struct Outcome {
+    seed: u64,
+    worth: i64,
+    rivals: i64,
+    takings: i64,
+    trains: usize,
+    bust: bool,
+}
+
+fn outcome(key: &str, ticks: u64, seed: u64) -> Option<Outcome> {
+    let mut g = rail_data::new_game(key, seed)?;
+    let mut director = Director::new(&g, true);
+    // Seeds take turns at the three temperaments, so that no one style of play decides it.
+    if let (Some(me), Ok(style)) = (director.ais.first_mut(), u8::try_from(seed % 3)) {
+        me.profile = Profile::by_index(style);
+    }
+    for _ in 0..ticks {
+        director.tick(&mut g);
+    }
+    let w = g.world();
+    let others: Vec<i64> = (1u32..)
+        .zip(w.companies.iter().skip(1))
+        .map(|(id, _)| g.net_worth(id) / 100)
+        .collect();
+    let me = w.companies.first()?;
+    Some(Outcome {
+        seed,
+        worth: g.net_worth(0) / 100,
+        rivals: others.iter().sum::<i64>() / i64::try_from(others.len().max(1)).unwrap_or(1),
+        takings: me.income_last / 100,
+        trains: w.trains.values().filter(|t| t.owner == 0).count(),
+        bust: me.bankrupt,
+    })
+}
+
+/// The balance test: a computer stands in for the player over many seeds, and the table shows
+/// how the player's seat fares on these terms compared with the rivals.
+fn balance(o: &Options, key: &str) -> Result<(), String> {
+    let seeds: Vec<u64> = (o.seed..o.seed.saturating_add(o.seeds)).collect();
+    let threads = std::thread::available_parallelism().map_or(4, std::num::NonZero::get);
+    let mut results = Vec::new();
+    for batch in seeds.chunks(threads) {
+        std::thread::scope(|scope| {
+            let running: Vec<_> = batch
+                .iter()
+                .map(|&seed| scope.spawn(move || outcome(key, o.ticks, seed)))
+                .collect();
+            results.extend(running.into_iter().filter_map(|t| t.join().ok().flatten()));
+        });
+    }
+    if results.len() != seeds.len() {
+        return Err("unknown scenario or level".into());
+    }
+    println!("{key}, {} years", o.ticks / TICKS_PER_YEAR);
+    println!("seed  player-worth  rival-worth  takings-last-year  trains");
+    for r in &results {
+        println!(
+            "{:>4}  {:>12}  {:>11}  {:>17}  {:>6}{}",
+            r.seed,
+            r.worth,
+            r.rivals,
+            r.takings,
+            r.trains,
+            if r.bust { "  BANKRUPT" } else { "" }
+        );
+    }
+    let n = results.len();
+    let mean = |f: fn(&Outcome) -> i64| {
+        results.iter().map(f).sum::<i64>() / i64::try_from(n.max(1)).unwrap_or(1)
+    };
+    println!(
+        "mean: player {} rivals {}; bankrupt {}/{n}, ahead of rivals {}/{n}",
+        mean(|r| r.worth),
+        mean(|r| r.rivals),
+        results.iter().filter(|r| r.bust).count(),
+        results
+            .iter()
+            .filter(|r| !r.bust && r.worth > r.rivals)
+            .count(),
+    );
     Ok(())
 }
 

@@ -5,10 +5,11 @@ use rail_tui::App;
 use std::io::{BufRead, Write};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: railbaron [--scenario england|usa] [--seed N] [--plain]";
+const USAGE: &str = "usage: railbaron [--scenario england|usa] [--level level|rising|steep|summit] [--seed N] [--plain]";
 
 fn main() -> ExitCode {
     let (mut scenario, mut seed, mut colour) = (String::from("england"), 1u64, true);
+    let mut level = String::from("rising");
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
         let ok = match flag.as_str() {
@@ -18,6 +19,7 @@ fn main() -> ExitCode {
                 .and_then(|v| v.parse().ok())
                 .map(|v| seed = v)
                 .is_some(),
+            "--level" => args.next().map(|v| level = v).is_some(),
             "--plain" => {
                 colour = false;
                 true
@@ -29,7 +31,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     }
-    let Some(mut app) = App::new(&scenario, seed, colour) else {
+    let Some(mut app) = App::new(&format!("{scenario}@{level}"), seed, colour) else {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };

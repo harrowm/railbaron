@@ -114,3 +114,21 @@ fn repeated_meets_get_a_siding() {
     }
     assert!(g.world().segments.iter().any(|s| s.siding));
 }
+
+/// The balance guard: the same computer sitting in the player's seat does better on the easiest
+/// terms than on the hardest, in both countries.
+#[test]
+fn the_easiest_level_pays_better_than_the_hardest() {
+    for place in rail_data::SCENARIOS {
+        let worth = |level: &str| {
+            let mut g = rail_data::new_game(&format!("{place}@{level}"), 1).unwrap();
+            let mut director = rail_ai::Director::new(&g, true);
+            for _ in 0..3 * rail_core::num::TICKS_PER_YEAR {
+                director.tick(&mut g);
+            }
+            g.net_worth(0)
+        };
+        let (easy, hard) = (worth("level"), worth("summit"));
+        assert!(easy > hard, "{place}: {easy} against {hard}");
+    }
+}

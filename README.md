@@ -16,6 +16,7 @@ front end. The first front end is a terminal game. Licence MIT OR Apache-2.0; cl
 
 ```sh
 cargo run --release -p rail-tui -- --scenario england   # or usa
+cargo run --release -p rail-tui -- --level summit       # level, rising, steep or summit
 ```
 
 A first few minutes:
@@ -33,6 +34,7 @@ trains    money    rivals    help
 
 ```sh
 cargo run --release -p rail-cli -- --scenario usa --years 20 --every 5 --seed 7
+cargo run --release -p rail-cli -- --level steep --years 10 --seeds 6   # balance table
 cargo test --workspace
 ```
 

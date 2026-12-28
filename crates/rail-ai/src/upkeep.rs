@@ -211,7 +211,7 @@ impl Ai {
         let Some(c) = game.world().companies.get(self.company as usize) else {
             return;
         };
-        let room = game.defs().rules.max_loan - c.loan;
+        let room = game.credit_limit(self.company) - c.loan;
         let amount = (1_000_000 - c.cash).min(room);
         if c.cash < 0 && amount > 0 {
             let _ = game.submit(self.company, Command::TakeLoan { amount });

@@ -4,6 +4,7 @@
 
 mod catalogue;
 mod england;
+mod levels;
 mod locos;
 mod map;
 mod usa;
@@ -16,14 +17,23 @@ use rail_core::world::Game;
 /// The scenario names `scenario` accepts.
 pub const SCENARIOS: [&str; 2] = ["england", "usa"];
 
+pub use levels::{LEVELS, Level};
+
 /// A scenario by name.
 #[must_use]
 pub fn scenario(name: &str) -> Option<ScenarioDef> {
-    match name {
-        "england" => Some(england::scenario()),
-        "usa" => Some(usa::scenario()),
-        _ => None,
-    }
+    // "england@summit" is England on the hardest terms.
+    let (place, level) = match name.split_once('@') {
+        Some((place, level)) => (place, Level::named(level)?),
+        None => (name, Level::Rising),
+    };
+    let mut sc = match place {
+        "england" => england::scenario(),
+        "usa" => usa::scenario(),
+        _ => return None,
+    };
+    level.apply(&mut sc);
+    Some(sc)
 }
 
 /// A new game of a named scenario.

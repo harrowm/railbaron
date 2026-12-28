@@ -7,3 +7,6 @@
 - England and USA scenarios, 1830 to 1960.
 - Computer-run rival companies and a headless balance runner.
 - Terminal game.
+- Wooden, iron and steel rail with axle-load limits; relaying and demolition.
+- Double track, one-way running, trains queuing behind one another, curve speed limits and tunnels.
+- Four difficulty levels (Level, Rising, Steep, Summit), net worth as the score, and a many-seed balance table.

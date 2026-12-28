@@ -86,13 +86,18 @@ impl App {
     #[must_use]
     pub fn welcome(&self) -> String {
         format!(
-            "{}\n\nYou run {} from {}. Rivals are building too.\n\
+            "{}\n\nYou run {} from {}, on the {} level. Rivals are building too.\n\
              Start with `ideas`, then `service <from> <to> <goods>`, then `month`.\n\
              `help` lists every command.",
             self.map_view(),
             self.my_name(),
             self.game.year(),
+            self.level(),
         )
+    }
+
+    fn level(&self) -> &str {
+        self.scenario.split_once('@').map_or("rising", |s| s.1)
     }
 
     fn my_name(&self) -> &'static str {

@@ -26,6 +26,9 @@ struct Scheme {
     rough_cost: Money,
 }
 
+/// Roughly what a small engine costs to keep at work for a year, fuel included.
+const TRAIN_YEAR: Money = 100_000;
+
 impl Ai {
     pub(crate) fn open_route(&mut self, game: &mut Game) {
         let mut schemes = self.schemes(game);
@@ -38,9 +41,12 @@ impl Ai {
         };
         schemes.retain(|s| s.rough_cost <= budget);
         schemes.sort_by_key(|s| {
-            let ret = i128::from(s.yearly) * 1_000 / i128::from(s.rough_cost.max(1));
+            // Takings less the cost of the money and of keeping a train at work.
+            let net = s.yearly - s.rough_cost / 20 - TRAIN_YEAR;
+            let ret = i128::from(net) * 1_000 / i128::from(s.rough_cost.max(1));
             (-ret, s.res, s.from, s.to)
         });
+        schemes.retain(|s| s.yearly - s.rough_cost / 20 > TRAIN_YEAR);
         for s in schemes.into_iter().take(SHORT_LIST) {
             if self.try_build(game, s) {
                 return;
@@ -51,7 +57,7 @@ impl Ai {
     /// What could be laid out on a new scheme, borrowing included.
     fn budget(&self, game: &Game) -> Option<Money> {
         let co = game.world().companies.get(self.company as usize)?;
-        let limit = game.defs().rules.max_loan / 2;
+        let limit = game.credit_limit(self.company) / 2;
         let headroom = if self.profile.borrows {
             (limit - co.loan).max(0)
         } else {
@@ -90,6 +96,16 @@ impl Ai {
             }
         }
 
+        // How much the engine of the day can pull, and how fast it gets about in metres a
+        // minute: early engines make long runs poor business.
+        let engine = self
+            .pick_loco(game, Money::MAX / 4)
+            .and_then(|i| d.locos.get(usize::from(i)));
+        let load = engine.map_or(20, |l| {
+            i64::from(l.max_wagons).min(l.te_n / 1_750).clamp(1, 12) * 10
+        });
+        let pace = engine.map_or(300, |l| l.max_speed_mms * 36 / 1_000).max(1);
+
         let mut out = Vec::new();
         for (res, from, supply) in sources {
             let Some(def) = d.resources.get(usize::from(res)) else {
@@ -125,8 +141,11 @@ impl Ai {
                 if dist < w.terrain.tile_m * 3 {
                     continue;
                 }
-                // A town can only absorb so much; carriers cannot move more than this either.
-                let carried = supply.min(120);
+                // A town can only absorb so much, and two modest trains can shift only so much:
+                // a long run means few round trips.
+                let round_trip_min = dist.saturating_mul(2) / pace + 240;
+                let per_train = load * 1_440 / round_trip_min.max(1);
+                let carried = supply.min(120).min(per_train * 2).max(1);
                 let per_day =
                     carried.saturating_mul(def.base_price) * pricing::distance_bp(dist) / BP;
                 let mut yearly = per_day * 365 * weight / BP * pricing::era_bp(year) / BP;

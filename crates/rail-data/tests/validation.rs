@@ -152,3 +152,28 @@ fn both_scenarios_run_and_produce() {
         );
     }
 }
+
+#[test]
+fn harder_levels_give_the_player_less_and_the_rivals_more_pace() {
+    for place in rail_data::SCENARIOS {
+        let mut last = None;
+        for level in rail_data::LEVELS {
+            let sc = rail_data::scenario(&format!("{place}@{}", level.name())).unwrap();
+            let (player, rival) = (&sc.companies[0], &sc.companies[1]);
+            assert_eq!(rival.handicap.income_bp, 10_000, "rivals get no favours");
+            if let Some((cash, income, cost, think)) = last {
+                assert!(player.cash < cash);
+                assert!(player.handicap.income_bp < income);
+                assert!(player.handicap.cost_bp > cost);
+                assert!(rival.handicap.think_days < think);
+            }
+            last = Some((
+                player.cash,
+                player.handicap.income_bp,
+                player.handicap.cost_bp,
+                rival.handicap.think_days,
+            ));
+        }
+    }
+    assert!(rail_data::scenario("england@impossible").is_none());
+}

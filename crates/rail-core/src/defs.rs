@@ -424,6 +424,32 @@ pub struct IndustryInit {
     pub y: i32,
 }
 
+/// How hard the game is on one company. All but the pace are basis points of the standard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Handicap {
+    /// Takings from carriage.
+    pub income_bp: i64,
+    /// Upkeep and running costs.
+    pub cost_bp: i64,
+    /// Interest on debt.
+    pub interest_bp: i64,
+    /// Borrowing limit.
+    pub credit_bp: i64,
+    /// Days between a computer company's decisions; 0 leaves it to the player of the computer.
+    pub think_days: u16,
+}
+
+impl Handicap {
+    /// The standard terms.
+    pub const NONE: Self = Self {
+        income_bp: 10_000,
+        cost_bp: 10_000,
+        interest_bp: 10_000,
+        credit_bp: 10_000,
+        think_days: 0,
+    };
+}
+
 /// A company at the start of a scenario.
 #[derive(Clone, Debug)]
 pub struct CompanyInit {
@@ -435,6 +461,8 @@ pub struct CompanyInit {
     pub profile: u8,
     /// Starting cash.
     pub cash: Money,
+    /// Terms it trades on.
+    pub handicap: Handicap,
 }
 
 /// A dated headline.
