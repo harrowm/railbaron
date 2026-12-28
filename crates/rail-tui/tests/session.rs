@@ -178,6 +178,37 @@ fn a_journal_records_the_game_as_it_is_played() {
 }
 
 #[test]
+fn the_clock_runs_while_the_player_thinks_at_harder_levels() {
+    use std::time::Duration;
+    let second = Duration::from_secs(1);
+    let tick = |app: &App| app.game().world().tick;
+
+    let mut easy = App::new("england@level", 1, false).unwrap();
+    assert!(easy.pass_time(second * 60).is_none());
+    assert_eq!(tick(&easy), 0, "the clock is stopped on Level");
+
+    let mut rising = App::new("england", 1, false).unwrap();
+    assert!(rising.pass_time(second).is_none());
+    assert_eq!(tick(&rising), 144, "a tenth of a day in one second");
+    let news = rising.pass_time(second * 30).unwrap();
+    assert!(news.contains("3 day(s) pass"), "{news}");
+    ask(&mut rising, "pause");
+    assert!(rising.pass_time(second * 60).is_none());
+    assert_eq!(rising.seconds_per_day(), None);
+    ask(&mut rising, "resume");
+    assert_eq!(rising.seconds_per_day(), Some(10));
+
+    let mut expert = App::new("england@summit", 1, false).unwrap();
+    assert!(ask(&mut expert, "pause").contains("does not stop"));
+    expert.pass_time(second * 100_000);
+    assert_eq!(
+        tick(&expert),
+        90 * 1_440,
+        "walking away costs a season at most"
+    );
+}
+
+#[test]
 fn an_unknown_scenario_is_refused() {
     assert!(App::new("mars", 1, false).is_none());
 }

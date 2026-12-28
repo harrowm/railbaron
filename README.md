@@ -19,6 +19,9 @@ cargo run --release -p rail-tui -- --scenario england   # or usa
 cargo run --release -p rail-tui -- --level summit       # level, rising, steep or summit
 ```
 
+Above the Level level the clock runs while you think: a game day every 10 seconds on Rising, 3 on
+Steep and 1 on Summit (90 days at most for one command). `pause` works on Level and Rising.
+
 A first few minutes:
 
 ```

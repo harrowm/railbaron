@@ -18,6 +18,9 @@ const ME: u32 = 0;
 /// Longest run a single command may ask for, in days.
 const MAX_RUN_DAYS: u64 = 3_650;
 
+/// Most game time that can pass while the player thinks, so that walking away is not ruin.
+const MAX_IDLE_DAYS: u64 = 90;
+
 /// A game in progress and what the player is looking at.
 pub struct App {
     game: Game,
@@ -31,6 +34,8 @@ pub struct App {
     finished: bool,
     /// Where every command of this game, the player's and the rivals', is written.
     journal: Option<std::path::PathBuf>,
+    /// The clock has been stopped by the player.
+    paused: bool,
 }
 
 const HELP: &str = "\
@@ -47,6 +52,7 @@ TRAINS    buy <station> <engine#> <wagons> <goods>     orders <train#> <station>
           sell <train#>    fit <train#> <upgrade#>
 MONEY     borrow <amount>  repay <amount>  tariff <percent>
 TIME      day | week | month | year | run <days> | watch <days>
+CLOCK     pause            resume           (above the Level level it runs while you think)
 GAME      save <file>      load <file>     help            quit
 
 Places and stations may be named by any part of their name (quote names with spaces) or, for
@@ -70,6 +76,7 @@ impl App {
             news: news::News::default(),
             finished: false,
             journal: None,
+            paused: false,
         })
     }
 
@@ -92,6 +99,39 @@ impl App {
                 self.journal = None;
             }
         }
+    }
+
+    /// Seconds of the player's thinking that make one day of the game; `None` if the level, or
+    /// the player, holds the clock still.
+    #[must_use]
+    pub fn seconds_per_day(&self) -> Option<u64> {
+        let seconds = match self.level() {
+            "rising" => 10,
+            "steep" => 3,
+            "summit" => 1,
+            _ => return None,
+        };
+        (!self.paused).then_some(seconds)
+    }
+
+    /// Lets the game run for the time the player spent before giving a command, and reports what
+    /// happened if a day or more went by.
+    pub fn pass_time(&mut self, thought: std::time::Duration) -> Option<String> {
+        let per_day = u128::from(self.seconds_per_day()?) * 1_000;
+        let ticks = thought.as_millis() * u128::from(TICKS_PER_DAY) / per_day;
+        let ticks = u64::try_from(ticks)
+            .unwrap_or(u64::MAX)
+            .min(MAX_IDLE_DAYS * TICKS_PER_DAY);
+        if ticks < TICKS_PER_DAY {
+            self.advance(ticks);
+            self.write_journal();
+            return None;
+        }
+        let days = ticks / TICKS_PER_DAY;
+        self.advance(ticks - days * TICKS_PER_DAY);
+        let out = self.run_days(days);
+        self.write_journal();
+        Some(format!("While you were thinking:\n{out}"))
     }
 
     /// The game being played.
@@ -230,6 +270,19 @@ impl App {
                     (self.centre.1 + dy).clamp(0, t.h - 1),
                 );
                 self.map_view()
+            }
+            "pause" => match self.level() {
+                "steep" | "summit" => {
+                    return Err("the clock does not stop for you at this level".into());
+                }
+                _ => {
+                    self.paused = true;
+                    "The clock is stopped.".to_string()
+                }
+            },
+            "resume" => {
+                self.paused = false;
+                "The clock is running.".to_string()
             }
             "ideas" => self.ideas(),
             "places" => self.places(args.first().copied()),

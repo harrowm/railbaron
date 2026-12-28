@@ -63,7 +63,14 @@ fn main() -> ExitCode {
         {
             break;
         }
+        let asked = std::time::Instant::now();
         let Some(Ok(line)) = lines.next() else { break };
+        // The world does not wait: time has passed while the player was typing.
+        if let Some(news) = app.pass_time(asked.elapsed()) {
+            if writeln!(out, "{news}").is_err() {
+                break;
+            }
+        }
         if let Some((days, frames)) = app.watch_request(&line) {
             for _ in 0..frames {
                 let frame = app.watch_frame(days, frames);
