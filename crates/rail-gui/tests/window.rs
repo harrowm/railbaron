@@ -192,3 +192,31 @@ fn each_tool_ends_as_the_command_that_would_be_typed() {
     assert!(matches!(run(Tool::Line, &[mine, mine]), Step::Wrong(_)));
     assert!(Tool::DemolishLine.destroys() && !Tool::Line.destroys());
 }
+
+#[test]
+fn every_separate_window_draws_with_something_in_it() {
+    let (ctx, mut w) = window();
+    for line in [
+        "service London Birmingham passengers 4",
+        "yes",
+        "ideas",
+        "month",
+    ] {
+        w.session.command(line);
+    }
+    for name in ["rivals", "ideas", "trains", "money", "engines"] {
+        assert!(w.panes.open(name));
+    }
+    assert!(!w.panes.open("cellar"));
+    frame(&ctx, &mut w, vec![]);
+    frame(&ctx, &mut w, vec![]);
+    let ideas = w.session.app.idea_list();
+    assert!(!ideas.is_empty() && !ideas[0].3, "{ideas:?}");
+    w.run("idea 1");
+    frame(&ctx, &mut w, vec![]);
+    assert!(w.panes.rivals && w.panes.engines);
+    w.show_train(1);
+    frame(&ctx, &mut w, vec![]);
+    assert!(w.session.app.accounts_text().contains("tariff"));
+    assert!(w.session.app.engines_text().contains("Engines on sale"));
+}

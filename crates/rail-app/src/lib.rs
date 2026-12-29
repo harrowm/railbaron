@@ -43,6 +43,8 @@ pub struct App {
     paused: bool,
     /// The last numbered list of ideas; `None` once an idea has been taken.
     offers: Vec<Option<advice::Offer>>,
+    /// The words of that list: what each idea is, then its cost and worth.
+    listed: Vec<(String, String)>,
     /// Monthly traffic returns, from which improvements are priced.
     books: books::Books,
     /// Whether replies may include the drawn text map; a windowed front end has its own.
@@ -89,6 +91,7 @@ impl App {
             journal: None,
             paused: false,
             offers: Vec::new(),
+            listed: Vec::new(),
             books: books::Books::default(),
             pictures: true,
         })
@@ -506,6 +509,7 @@ impl App {
         self.scenario = save.scenario;
         self.pending = None;
         self.offers.clear();
+        self.listed.clear();
         self.books = books;
         self.news = news::News::default();
         Ok(if self.pictures {

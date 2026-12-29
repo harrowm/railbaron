@@ -8,9 +8,11 @@ mod shot;
 pub mod tools;
 pub mod view;
 mod window;
+mod windows;
 
 pub use dialogs::Dialog;
 pub use window::Window;
+pub use windows::Panes;
 
 use rail_app::App;
 use std::path::PathBuf;

@@ -236,6 +236,7 @@ impl App {
 
         if all.is_empty() {
             self.offers.clear();
+            self.listed.clear();
             return "Nothing occurs to anyone just now.".into();
         }
         let mut priced: Vec<(Worth, Offer, String)> = all
@@ -245,6 +246,7 @@ impl App {
         priced.sort_by_key(|p| (std::cmp::Reverse(p.0.over_the_term()), p.0.cost));
         let mut out =
             format!("Rough estimates of what each makes over {YEARS} years, after costs:\n");
+        self.listed.clear();
         for (i, (worth, _, line)) in priced.iter().enumerate() {
             let net = worth.over_the_term();
             let verdict = if net > 0 {
@@ -252,12 +254,9 @@ impl App {
             } else {
                 "not worth it".to_string()
             };
-            let _ = writeln!(
-                out,
-                "  {:>2}. {line}\n      costs {}, {verdict}",
-                i + 1,
-                self.money(worth.cost)
-            );
+            let price = format!("costs {}, {verdict}", self.money(worth.cost));
+            let _ = writeln!(out, "  {:>2}. {line}\n      {price}", i + 1);
+            self.listed.push((line.clone(), price));
         }
         out.push_str("`idea <number>` does it; `test <number>` tries it on a copy first (slower).");
         self.offers = priced.into_iter().map(|p| Some(p.1)).collect();

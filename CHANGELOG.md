@@ -12,6 +12,7 @@
   whatever is clicked.
 - Menus and forms for building, trains and money; lines and stations are built by clicking the map, and
   quoted prices are confirmed with a button.
+- Separate windows for rivals, ideas, trains, money and engines.
 - Wooden, iron and steel rail with axle-load limits; relaying and demolition.
 - Double track, one-way running, trains queuing behind one another, curve speed limits and tunnels.
 - Four difficulty levels (Level, Rising, Steep, Summit), net worth as the score, and a many-seed balance table.

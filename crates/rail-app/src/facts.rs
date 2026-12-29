@@ -47,9 +47,35 @@ impl App {
             .upgrades
             .iter()
             .enumerate()
-            .filter(|(_, u)| u.intro_year <= year)
+            .filter(|(_, u)| u.intro_year <= year && u.regions.overlaps(self.game.region()))
             .map(|(i, u)| (i, u.name))
             .collect()
+    }
+
+    /// The last list of ideas: the number to ask for, what it is, what it is worth, and whether
+    /// it has been done.
+    #[must_use]
+    pub fn idea_list(&self) -> Vec<(usize, &str, &str, bool)> {
+        self.listed
+            .iter()
+            .zip(&self.offers)
+            .enumerate()
+            .map(|(i, ((what, worth), offer))| {
+                (i + 1, what.as_str(), worth.as_str(), offer.is_none())
+            })
+            .collect()
+    }
+
+    /// The accounts, as `money` shows them.
+    #[must_use]
+    pub fn accounts_text(&self) -> String {
+        self.accounts()
+    }
+
+    /// The engines on sale, as `locos` shows them.
+    #[must_use]
+    pub fn engines_text(&self) -> String {
+        self.locos()
     }
 
     /// Where trains keep meeting one another on the player's single line, in metres east and

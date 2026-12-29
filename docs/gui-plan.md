@@ -1,5 +1,7 @@
 # Interim 2D front end: plan
 
+**Status:** all four stages built (2026-12-29). Run with `cargo run --release -p rail-gui`.
+
 A windowed, mouse-driven front end to use until the Bevy one (plan.md M9). The terminal game stays.
 
 ## Choice of library

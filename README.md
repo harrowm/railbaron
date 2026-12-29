@@ -20,6 +20,15 @@ In a window, with menus and a text screen (needs Rust 1.96 or later):
 cargo run --release -p rail-gui -- --scenario england --level rising
 ```
 
+In the window:
+
+- **Map:** drag to move, scroll or pinch to zoom, click anything for its details and actions.
+- **Build menu:** choose what to build, then click the places. Esc cancels.
+- **Trains > New service:** choose the places from lists, or click them on the map. A price is quoted
+  first, with `Build` and `Cancel`.
+- **Windows menu:** rivals, ideas, trains, money and engines, each in a window of its own.
+- The text screen and command line take every terminal command too.
+
 Or in the terminal:
 
 ```sh

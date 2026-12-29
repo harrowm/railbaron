@@ -71,6 +71,13 @@ impl Window {
                 ui.checkbox(&mut self.map.show_jams, "Ring the jams");
                 ui.checkbox(&mut self.map.show_names, "Names");
             });
+            ui.menu_button("Windows", |ui| {
+                ui.checkbox(&mut self.panes.rivals, "Rivals");
+                ui.checkbox(&mut self.panes.ideas, "Ideas");
+                ui.checkbox(&mut self.panes.trains, "Trains");
+                ui.checkbox(&mut self.panes.money, "Money");
+                ui.checkbox(&mut self.panes.engines, "Engines");
+            });
             ui.menu_button("Help", |ui| {
                 self.command_entry(ui, "Commands", "help");
             });

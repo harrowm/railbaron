@@ -6,6 +6,7 @@ use crate::dialogs::Dialog;
 use crate::map::Map;
 use crate::tools::{Building, ME, Step, Tool, quoted};
 use crate::view::{Thing, name_of};
+use crate::windows::Panes;
 use eframe::egui;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -21,6 +22,8 @@ pub struct Window {
     pub building: Option<Building>,
     /// The question or form in front of the player.
     pub dialog: Option<Dialog>,
+    /// The separate windows which are open.
+    pub panes: Panes,
     /// The last thing a tool had to say.
     pub(crate) note: &'static str,
     /// Which of the session's games the map was drawn for.
@@ -45,6 +48,7 @@ impl Window {
             selected: None,
             building: None,
             dialog: None,
+            panes: Panes::default(),
             note: "",
             seen_game: session.games,
             session,
@@ -311,6 +315,10 @@ impl Window {
     /// Draws one frame of the whole window.
     pub fn draw(&mut self, root: &mut egui::Ui) {
         let ctx = root.ctx().clone();
+        if self.shot.is_some() {
+            // A picture can only be taken of the main window, so keep the others inside it.
+            ctx.set_embed_viewports(true);
+        }
         self.tick(&ctx);
         egui::Panel::top("menu").show(root, |ui| {
             self.menu_bar(ui);
@@ -328,6 +336,7 @@ impl Window {
             .frame(egui::Frame::NONE)
             .show(root, |ui| self.map_area(ui));
         self.show_dialog(&ctx);
+        self.show_panes(&ctx);
         if self.session.app.finished() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
