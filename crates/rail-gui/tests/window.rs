@@ -242,3 +242,39 @@ fn every_separate_window_draws_with_something_in_it() {
     assert!(w.session.app.accounts_text().contains("tariff"));
     assert!(w.session.app.engines_text().contains("Engines on sale"));
 }
+
+#[test]
+fn towns_and_works_say_what_they_take_and_make() {
+    let (ctx, mut w) = window();
+    let app = &w.session.app;
+    let london = town(&w, "London").0;
+    let buys = app.town_buys(london);
+    assert!(
+        buys.iter()
+            .any(|r| r.goods == "Coal" && r.pay > 0 && r.percent == 100)
+    );
+    assert!(buys.windows(2).all(|p| p[0].pay >= p[1].pay));
+    assert!(app.town_sends().contains(&"Passengers"));
+    let works = app.game().world().industries.len();
+    assert!((0..works).all(|i| !app.works_makes(i).is_empty()));
+    assert!((0..works).any(|i| !app.works_needs(i).is_empty()));
+    assert!(app.format_rate(455).ends_with("4.55"));
+    // Resting the mouse on a town draws its box.
+    frame(&ctx, &mut w, vec![]);
+    let (x, y) = w.screen_of(town(&w, "Manchester").1);
+    for _ in 0..3 {
+        frame(&ctx, &mut w, vec![Event::PointerMoved(pos2(x, y))]);
+    }
+    assert!(w.panes.open("key"));
+    frame(&ctx, &mut w, vec![]);
+}
+
+#[test]
+fn every_kind_of_goods_has_a_sign() {
+    for country in ["england", "usa"] {
+        let s = Session::new(country, "level", 1).unwrap();
+        for r in &s.app.game().defs().resources {
+            assert!(rail_gui::icons::GOODS.contains(&r.name), "{}", r.name);
+        }
+    }
+}

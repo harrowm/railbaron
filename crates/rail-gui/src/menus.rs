@@ -77,6 +77,7 @@ impl Window {
                 ui.checkbox(&mut self.panes.trains, "Trains");
                 ui.checkbox(&mut self.panes.money, "Money");
                 ui.checkbox(&mut self.panes.engines, "Engines");
+                ui.checkbox(&mut self.panes.key, "Map key");
             });
             ui.menu_button("Help", |ui| {
                 self.command_entry(ui, "Commands", "help");

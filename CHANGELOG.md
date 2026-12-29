@@ -13,6 +13,8 @@
 - Menus and forms for building, trains and money; lines and stations are built by clicking the map, and
   quoted prices are confirmed with a button.
 - Separate windows for rivals, ideas, trains, money and engines.
+- A sign for each kind of goods, shown beside the works that makes it, with a key; resting the mouse on a
+  town, works or station shows what it takes, makes or holds, and what carrying it pays.
 - Wooden, iron and steel rail with axle-load limits; relaying and demolition.
 - Double track, one-way running, trains queuing behind one another, curve speed limits and tunnels.
 - Four difficulty levels (Level, Rising, Steep, Summit), net worth as the score, and a many-seed balance table.

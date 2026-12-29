@@ -11,6 +11,9 @@ mod map;
 mod news;
 mod report;
 mod text;
+mod trade;
+
+pub use trade::Rate;
 
 use rail_ai::Director;
 use rail_core::num::TICKS_PER_DAY;

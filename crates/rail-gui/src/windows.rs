@@ -20,6 +20,8 @@ pub struct Panes {
     pub money: bool,
     /// The engines on sale.
     pub engines: bool,
+    /// What the signs for goods mean.
+    pub key: bool,
     amount: u32,
     tariff: u32,
 }
@@ -32,6 +34,7 @@ impl Default for Panes {
             trains: false,
             money: false,
             engines: false,
+            key: false,
             amount: 50_000,
             tariff: 100,
         }
@@ -47,6 +50,7 @@ impl Panes {
             "trains" => &mut self.trains,
             "money" => &mut self.money,
             "engines" => &mut self.engines,
+            "key" => &mut self.key,
             _ => return false,
         };
         *pane = true;
@@ -103,6 +107,14 @@ impl Window {
         pane(ctx, &mut panes.engines, "Engines", [760.0, 340.0], |ui| {
             let text = self.session.app.engines_text();
             ui.label(egui::RichText::new(text).monospace());
+        });
+        pane(ctx, &mut panes.key, "Map key", [260.0, 520.0], |ui| {
+            for goods in self.session.app.goods_names() {
+                ui.horizontal(|ui| {
+                    crate::icons::show(ui, goods);
+                    ui.label(goods);
+                });
+            }
         });
         self.panes = panes;
     }

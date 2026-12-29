@@ -36,6 +36,8 @@ pub struct Window {
     /// Write a picture of the window here and close.
     pub shot: Option<PathBuf>,
     frames: u32,
+    /// With a picture: rest the mouse on the town of this name.
+    pub point: Option<String>,
     picture: Arc<Mutex<Option<Arc<egui::ColorImage>>>>,
 }
 
@@ -58,6 +60,7 @@ impl Window {
             running: true,
             shot: None,
             frames: 0,
+            point: None,
             picture: Arc::default(),
         }
     }
@@ -270,9 +273,7 @@ impl Window {
 
     fn map_area(&mut self, ui: &mut egui::Ui) {
         let jams = self.session.app.jam_spots();
-        let pointed = self
-            .map
-            .show(ui, self.session.app.game(), &jams, self.selected);
+        let pointed = self.map.show(ui, &self.session.app, &jams, self.selected);
         if let Some((thing, at)) = pointed {
             self.pointed(thing, at);
         }
@@ -299,7 +300,7 @@ impl Window {
             return;
         };
         self.frames += 1;
-        if self.frames == 8 {
+        if self.frames == 150 {
             let slot = self.picture.clone();
             ctx.request_screenshot(move |image| {
                 if let Ok(mut slot) = slot.lock() {
@@ -352,6 +353,24 @@ impl Window {
 impl eframe::App for Window {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.session.app.save_journal();
+    }
+
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
+        // The mouse is put there and then left still, as the box waits for it to stop.
+        let Some(name) = self
+            .point
+            .as_ref()
+            .filter(|_| (2..5).contains(&self.frames))
+        else {
+            return;
+        };
+        let cities = &self.session.app.game().world().cities;
+        if let Some(c) = cities.iter().find(|c| c.name == *name) {
+            let (x, y) = self.screen_of(crate::view::middle_of(c.tx, c.ty));
+            input
+                .events
+                .push(egui::Event::PointerMoved(egui::pos2(x, y)));
+        }
     }
 
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {

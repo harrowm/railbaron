@@ -4,7 +4,7 @@
 use rail_gui::{Session, Window};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: railbaron-gui [--scenario england|usa] [--level level|rising|steep|summit] [--seed N] [--no-log] [--open rivals,ideas,trains,money,engines]";
+const USAGE: &str = "usage: railbaron-gui [--scenario england|usa] [--level level|rising|steep|summit] [--seed N] [--no-log] [--open rivals,ideas,trains,money,engines,key]";
 
 /// What the command line asked for.
 struct Options {
@@ -16,6 +16,8 @@ struct Options {
     run: String,
     /// Separate windows to open at the start, separated by commas.
     open: String,
+    /// For a picture: rest the mouse on this town.
+    point: Option<String>,
     /// Write a picture of the window to this file and leave; for checking the drawing.
     shot: Option<std::path::PathBuf>,
 }
@@ -28,6 +30,7 @@ fn options() -> Option<Options> {
         log: true,
         run: String::new(),
         shot: None,
+        point: None,
         open: String::new(),
     };
     let mut args = std::env::args().skip(1);
@@ -39,6 +42,7 @@ fn options() -> Option<Options> {
             "--no-log" => o.log = false,
             "--run" => o.run = args.next()?,
             "--open" => o.open = args.next()?,
+            "--point" => o.point = Some(args.next()?),
             "--shot" => o.shot = Some(args.next()?.into()),
             _ => return None,
         }
@@ -69,6 +73,7 @@ fn main() -> ExitCode {
     };
     let mut window = Window::new(session);
     window.shot = o.shot;
+    window.point = o.point;
     for name in o.open.split(',').filter(|n| !n.is_empty()) {
         if !window.panes.open(name) {
             eprintln!("{USAGE}");

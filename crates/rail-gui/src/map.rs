@@ -2,8 +2,10 @@
 //! for towns, works, stations, signals and trains. The signs are drawn here; there are no pictures
 //! loaded from files.
 
-use crate::view::{Thing, View, from_metres, middle_of, name_of, thing_at};
+use crate::view::{Thing, View, from_metres, middle_of, thing_at};
+use crate::{hover, icons};
 use eframe::egui::{self, Color32, Pos2, Stroke, Vec2};
+use rail_app::App;
 use rail_core::world::{Game, NOBODY, NodeKind, TrainState};
 use std::collections::BTreeMap;
 
@@ -97,10 +99,11 @@ impl Map {
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
-        game: &Game,
+        app: &App,
         jams: &[(i64, i64)],
         selected: Option<Thing>,
     ) -> Pointed {
+        let game = app.game();
         let (rect, response) =
             ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
         self.rect = rect;
@@ -143,6 +146,8 @@ impl Map {
         let w = game.world();
         // Names are written last, so that nothing covers them.
         let mut names = Vec::new();
+        // Where each sign for goods was drawn, to name it under the mouse.
+        let mut signs = Vec::new();
         for (i, n) in w.industries.iter().enumerate() {
             let trade = game
                 .defs()
@@ -151,6 +156,17 @@ impl Map {
                 .map_or("", |d| d.name);
             let at = screen(middle_of(n.tx, n.ty));
             works(&painter, at, s, trade);
+            // What it turns out, beside it.
+            if view.zoom >= 9.0 {
+                for goods in app.works_makes(i) {
+                    let r = (s * 0.8).clamp(6.0, 11.0);
+                    let by = at + Vec2::new(s + r, -s * 0.8);
+                    signs.push((
+                        egui::Rect::from_center_size(by, Vec2::splat(r * 2.0)),
+                        goods,
+                    ));
+                }
+            }
             if view.zoom >= 24.0 {
                 names.push((at + Vec2::new(0.0, s + 2.0), n.name));
             }
@@ -205,6 +221,9 @@ impl Map {
             train(&painter, at, size, livery(t.owner), stuck);
             ring_if(&painter, selected == Some(Thing::Train(t.id)), at, size);
         }
+        for &(sign, goods) in &signs {
+            icons::draw(&painter, sign.center(), sign.width() / 2.0, goods);
+        }
         for (at, name) in names.into_iter().filter(|_| self.show_names) {
             label(&painter, at, name);
         }
@@ -219,12 +238,14 @@ impl Map {
         }
         let reach = (s + 3.0) / view.zoom;
         let under = |p: Pos2| view.to_map(mid, (p.x, p.y));
-        if let Some(mouse) = response.hover_pos()
-            && let Some(thing) = thing_at(game, under(mouse), reach)
-        {
-            response
-                .clone()
-                .on_hover_text_at_pointer(name_of(game, thing));
+        if let Some(mouse) = response.hover_pos() {
+            if let Some(&(_, goods)) = signs.iter().find(|(r, _)| r.contains(mouse)) {
+                response.clone().on_hover_text_at_pointer(goods);
+            } else if let Some(thing) = thing_at(game, under(mouse), reach) {
+                response
+                    .clone()
+                    .on_hover_ui_at_pointer(|ui| hover::show(ui, app, thing));
+            }
         }
         response
             .clicked()

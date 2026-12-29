@@ -2,6 +2,8 @@
 //! lies where on the map, the building tools, and the drawing of the window.
 
 mod dialogs;
+mod hover;
+pub mod icons;
 mod map;
 mod menus;
 mod shot;

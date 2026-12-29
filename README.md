@@ -23,6 +23,8 @@ cargo run --release -p rail-gui -- --scenario england --level rising
 In the window:
 
 - **Map:** drag to move, scroll or pinch to zoom, click anything for its details and actions.
+- **Hover** over a town, works or station for what it takes and makes, and what carrying it pays.
+  **Windows > Map key** names the goods signs.
 - **Build menu:** choose what to build, then click the places. Esc cancels.
 - **Trains > New service:** choose the places from lists, or click them on the map. A price is quoted
   first, with `Build` and `Cancel`.
