@@ -65,6 +65,7 @@ Each decision made while building, with the reason. Newest last.
 - D25: Passenger pay follows a curve by year (`pricing::travel_bp`): a premium in 1830, falling with the
   motor car, eight years sooner in the USA. Goods are not affected. The curve's points are estimates.
   Rivals prefer a paying passenger route while under a third of their trains carry people.
-- D26: A tariff above standard limits how full a train can load (`pricing::willing_bp`, 12% of a load
-  lost for every 10% on the rate), so overcharging loses money even where goods are piling up. A town's
+- D26: A tariff above standard sends trade by road (`pricing::willing_bp`: 16% less for every 10% on the
+  rate), both as it arrives at a station and in how full a train can load, so overcharging does not pay
+  except where a glutted town makes carrying less worth more. A town's
   saturation discount applies only to the part of a delivery the town buys. Save version 7.

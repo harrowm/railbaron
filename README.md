@@ -39,7 +39,7 @@ Passenger fares are high while the railway has no rival and fall as motor cars a
 America than in Britain.
 
 `tariff <percent>` sets your rates from 50 to 150. Above 100, trade goes elsewhere faster than
-the price rises, so trains run part empty.
+the price rises. Where a town is glutted, carrying less can still pay.
 
 ## Game logs
 

@@ -421,7 +421,7 @@ impl App {
                 let full = rail_core::pricing::willing_bp(bp) / 100;
                 if full < 100 {
                     format!(
-                        "Rates posted. At that price trade goes elsewhere: trains fill to {full}%."
+                        "Rates posted. At that price only {full}% of goods and travellers will come."
                     )
                 } else {
                     "Rates posted.".into()

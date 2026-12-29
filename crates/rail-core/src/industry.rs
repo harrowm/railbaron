@@ -78,8 +78,26 @@ impl Game {
         };
     }
 
-    /// Splits `units` between stations in proportion to their service score; returns what was
-    /// taken in.
+    /// How many of `units` will come to a company's station at its tariff. The odd fraction is
+    /// decided by the hour, so that small consignments are thinned as fairly as large ones.
+    fn tempted(&self, station: StationId, res: ResourceId, units: u32) -> u32 {
+        let tariff = self
+            .w
+            .stations
+            .get(station as usize)
+            .and_then(|s| self.w.companies.get(s.owner as usize))
+            .map_or(BP, |c| c.tariff_bp);
+        let willing = pricing::willing_bp(tariff);
+        if willing >= BP {
+            return units;
+        }
+        let hour = i64::try_from(self.w.tick / 60).unwrap_or(0);
+        let odd = (hour.wrapping_mul(6_180) + i64::from(res) * 3_819).rem_euclid(BP);
+        u32::try_from((i64::from(units) * willing + odd) / BP).unwrap_or(units)
+    }
+
+    /// Splits `units` between stations in proportion to their service score; returns what left
+    /// the source, whether taken in by a station or sent by road because the rate was too dear.
     fn share_out(&mut self, stations: &[StationId], res: ResourceId, units: u32) -> u32 {
         let scores: Vec<i64> = stations.iter().map(|&s| self.service_score(s)).collect();
         let total: i64 = scores.iter().sum();
@@ -93,7 +111,8 @@ impl Game {
                 u32::try_from(part).unwrap_or(0).min(left)
             };
             left -= share;
-            moved += self.store(st, res, share);
+            let offered = self.tempted(st, res, share);
+            moved += self.store(st, res, offered) + (share - offered);
         }
         moved
     }
