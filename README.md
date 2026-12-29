@@ -38,8 +38,9 @@ cargo run --release -p rail-tui -- --scenario england   # or usa
 cargo run --release -p rail-tui -- --level summit       # level, rising, steep or summit
 ```
 
-Above the Level level the clock runs while you think, shown ticking above the prompt: a game day every 10 seconds on Rising, 3 on
-Steep and 1 on Summit (90 days at most for one command). `pause` works on Level and Rising.
+Above the Level level the clock runs while you think: a game day every second on Rising, every 0.6 s on
+Steep and every 0.4 s on Summit. `speed 2` to `speed 10` runs it faster, `pause` works on Level and Rising,
+and it stops after five minutes without a word from you. The game is judged on 1 January 1960.
 
 A first few minutes:
 

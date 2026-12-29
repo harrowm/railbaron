@@ -87,3 +87,8 @@ Each decision made while building, with the reason. Newest last.
   the rivals ended 23% (England) and 43% (USA) richer than under the old rule. (Measured before D31.)
 - D31: Net worth counts track and stations no train uses at what pulling them up would bring (a fifth and a
   quarter of cost), not at cost. A newly built line counts at sale value until a train is ordered over it.
+- D32: A day takes 1 s on Rising, 0.6 s on Steep and 0.4 s on Summit (10, 3 and 1 s before), with a player
+  speed of 1 to 10. The clock stops after five idle minutes. The standings are taken on 1 January 1960 and
+  play may continue.
+- D33: Every rival may borrow. The careful one did not, and after selling its first losing trains could not
+  afford to build again. A test holds that within ten years every rival on every level beats an idle player.

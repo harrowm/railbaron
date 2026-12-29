@@ -132,3 +132,28 @@ fn the_easiest_level_pays_better_than_the_hardest() {
         assert!(easy > hard, "{place}: {easy} against {hard}");
     }
 }
+
+/// A player who builds nothing is left behind: within ten years every rival, on every level and
+/// in both countries, is worth more than the money the player started with.
+#[test]
+fn an_idle_player_is_beaten_on_every_level() {
+    for place in rail_data::SCENARIOS {
+        for level in ["level", "rising", "steep", "summit"] {
+            let mut g = rail_data::new_game(&format!("{place}@{level}"), 1).unwrap();
+            let mut director = Director::new(&g, false);
+            let end = 10 * TICKS_PER_YEAR;
+            while g.world().tick < end {
+                director.step(&mut g, end);
+            }
+            let idle = g.net_worth(0);
+            for (id, c) in (0u32..).zip(&g.world().companies).skip(1) {
+                let worth = g.net_worth(id);
+                assert!(
+                    worth > idle,
+                    "{place} {level}: {} is worth {worth}, the idle player {idle}",
+                    c.name
+                );
+            }
+        }
+    }
+}

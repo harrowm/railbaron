@@ -214,7 +214,7 @@ impl App {
 
     pub(crate) fn rivals(&self) -> String {
         let w = self.game.world();
-        let mut out = String::new();
+        let mut out = format!("{}\n", self.standing());
         for (id, c) in (0u32..).zip(&w.companies) {
             let trains = w.trains.values().filter(|t| t.owner == id).count();
             let stations = w.stations.iter().filter(|s| s.owner == id).count();

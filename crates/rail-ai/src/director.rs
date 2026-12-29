@@ -16,8 +16,6 @@ pub struct Profile {
     pub siding_after: u32,
     /// Tariff it charges where a rival shares its trade, basis points.
     pub contest_tariff_bp: i64,
-    /// Whether it borrows to build.
-    pub borrows: bool,
 }
 
 impl Profile {
@@ -30,21 +28,18 @@ impl Profile {
                 min_return_pct: 18,
                 siding_after: 2,
                 contest_tariff_bp: 9_500,
-                borrows: false,
             },
             2 => Self {
                 reserve: 1_500_000,
                 min_return_pct: 12,
                 siding_after: 5,
                 contest_tariff_bp: 8_500,
-                borrows: true,
             },
             _ => Self {
                 reserve: 2_500_000,
                 min_return_pct: 15,
                 siding_after: 3,
                 contest_tariff_bp: 9_000,
-                borrows: true,
             },
         }
     }

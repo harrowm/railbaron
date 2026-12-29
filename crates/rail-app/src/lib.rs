@@ -16,7 +16,7 @@ mod trade;
 pub use trade::Rate;
 
 use rail_ai::Director;
-use rail_core::num::TICKS_PER_DAY;
+use rail_core::num::{TICKS_PER_DAY, TICKS_PER_YEAR};
 use rail_core::replay::SaveGame;
 use rail_core::world::{Command, Game};
 use std::fmt::Write as _;
@@ -26,8 +26,15 @@ const ME: u32 = 0;
 /// Longest run a single command may ask for, in days.
 const MAX_RUN_DAYS: u64 = 3_650;
 
-/// Most game time that can pass while the player thinks, so that walking away is not ruin.
+/// Most game time that one stretch of thinking can add at a time.
 const MAX_IDLE_DAYS: u64 = 90;
+/// The clock stops after this long without a word from the player, so that walking away is not
+/// ruin.
+pub const IDLE_LIMIT: std::time::Duration = std::time::Duration::from_secs(300);
+/// The year on whose first day the game is judged.
+const JUDGED_IN: u16 = 1960;
+/// The fastest the player may run the clock, against the level's own pace.
+const MAX_SPEED: u32 = 10;
 
 /// A game in progress and what the player is looking at.
 pub struct App {
@@ -44,6 +51,14 @@ pub struct App {
     journal: Option<std::path::PathBuf>,
     /// The clock has been stopped by the player.
     paused: bool,
+    /// How many times faster than the level's pace the player runs the clock.
+    speed: u32,
+    /// The year on whose first day the standings are final.
+    judged_in: u16,
+    /// The final standings, once the day has come.
+    verdict: Option<String>,
+    /// News of the final standings not yet shown to the player.
+    unannounced: Option<String>,
     /// The last numbered list of ideas; `None` once an idea has been taken.
     offers: Vec<Option<advice::Offer>>,
     /// The words of that list: what each idea is, then its cost and worth.
@@ -70,7 +85,7 @@ TRAINS    buy <station> <engine#> <wagons> <goods>     orders <train#> <station>
           A load is goods, or a list with wagon numbers: passengers:3,mail:1
 MONEY     borrow <amount>  repay <amount>  tariff <percent>
 TIME      day | week | month | year | run <days> | watch <days>
-CLOCK     pause            resume           (above the Level level it runs while you think)
+CLOCK     pause   resume   speed <1-10>    (above the Level level it runs while you think)
 GAME      save <file>      load <file>     help            quit
 
 Places and stations may be named by any part of their name (quote names with spaces) or, for
@@ -95,6 +110,10 @@ impl App {
             finished: false,
             journal: None,
             paused: false,
+            speed: 1,
+            judged_in: JUDGED_IN,
+            verdict: None,
+            unannounced: None,
             offers: Vec::new(),
             listed: Vec::new(),
             books: books::Books::default(),
@@ -123,21 +142,85 @@ impl App {
         }
     }
 
-    /// Seconds of the player's thinking that make one day of the game; `None` if the level, or
-    /// the player, holds the clock still.
+    /// Milliseconds of the player's thinking that make one day of the game; `None` if the level,
+    /// or the player, holds the clock still.
     #[must_use]
-    pub fn seconds_per_day(&self) -> Option<u64> {
-        let seconds = match self.level() {
-            "rising" => 10,
-            "steep" => 3,
-            "summit" => 1,
+    pub fn day_millis(&self) -> Option<u64> {
+        let millis: u64 = match self.level() {
+            "rising" => 1_000,
+            "steep" => 600,
+            "summit" => 400,
             _ => return None,
         };
-        (!self.paused).then_some(seconds)
+        (!self.paused).then_some(millis / u64::from(self.speed.max(1)))
+    }
+
+    /// How many times faster than usual the clock is set to run.
+    #[must_use]
+    pub fn speed(&self) -> u32 {
+        self.speed
+    }
+
+    /// Changes the year in which the game is judged, for short games.
+    pub fn judge_in(&mut self, year: u16) {
+        self.judged_in = year;
+    }
+
+    /// The year in which the game is judged.
+    #[must_use]
+    pub fn judged_in(&self) -> u16 {
+        self.judged_in
+    }
+
+    /// The final standings, once, for a front end to make a show of.
+    pub fn take_announcement(&mut self) -> Option<String> {
+        self.unannounced.take()
+    }
+
+    /// A line saying whether the standings are final.
+    #[must_use]
+    pub fn standing(&self) -> String {
+        if self.verdict.is_some() {
+            format!(
+                "Final standings were taken on 1 January {}.",
+                self.judged_in
+            )
+        } else {
+            format!(
+                "Standings so far: the game is judged on 1 January {}.",
+                self.judged_in
+            )
+        }
+    }
+
+    /// Takes the final standings and stops the clock.
+    fn judge(&mut self) {
+        let companies = &self.game.world().companies;
+        let mut table: Vec<(i64, u32, &str)> = (0u32..)
+            .zip(companies)
+            .map(|(id, c)| (self.game.net_worth(id), id, c.name))
+            .collect();
+        table.sort_by_key(|&(worth, id, _)| (std::cmp::Reverse(worth), id));
+        let won = table.first().is_some_and(|first| first.1 == ME);
+        let mut out = format!(
+            "1 January {}: the game is judged. {}\n",
+            self.judged_in,
+            if won {
+                "You have won."
+            } else {
+                "You have been beaten."
+            }
+        );
+        for (place, (worth, _, name)) in table.iter().enumerate() {
+            let _ = writeln!(out, "  {}. {name}  {}", place + 1, self.money(*worth));
+        }
+        self.verdict = Some(out.clone());
+        self.unannounced = Some(out);
+        self.paused = true;
     }
 
     fn clock_ticks(&self, elapsed: std::time::Duration) -> Option<u64> {
-        let per_day = u128::from(self.seconds_per_day()?) * 1_000;
+        let per_day = u128::from(self.day_millis()?.max(1));
         let ticks = elapsed.as_millis() * u128::from(TICKS_PER_DAY) / per_day;
         Some(
             u64::try_from(ticks)
@@ -152,7 +235,7 @@ impl App {
         let Some(ticks) = self.clock_ticks(elapsed) else {
             return false;
         };
-        if self.clock_ticks(idle) >= Some(MAX_IDLE_DAYS * TICKS_PER_DAY) {
+        if idle >= IDLE_LIMIT {
             return false;
         }
         self.advance(ticks);
@@ -304,11 +387,22 @@ impl App {
     }
 
     fn advance(&mut self, ticks: u64) {
-        let end = self.game.world().tick.saturating_add(ticks);
+        let now = self.game.world().tick;
+        let mut end = now.saturating_add(ticks);
+        // Time stops on judgement day, so that the standings are taken exactly then.
+        let years = u64::from(self.judged_in.saturating_sub(self.game.world().start_year));
+        let day = years * TICKS_PER_YEAR;
+        let judging = self.verdict.is_none() && now < day && end >= day;
+        if judging {
+            end = day;
+        }
         while self.game.world().tick < end {
             let report = self.director.step(&mut self.game, end);
             self.news.take(&self.game, report);
             self.books.note(&self.game);
+        }
+        if judging {
+            self.judge();
         }
     }
 
@@ -389,6 +483,14 @@ impl App {
                     "The clock is stopped.".to_string()
                 }
             },
+            "speed" => {
+                let speed = u32::try_from(number(0)?)
+                    .ok()
+                    .filter(|s| (1..=MAX_SPEED).contains(s))
+                    .ok_or_else(|| format!("speed is from 1 to {MAX_SPEED}"))?;
+                self.speed = speed;
+                format!("The clock runs at {speed} times its usual pace.")
+            }
             "resume" => {
                 self.paused = false;
                 "The clock is running.".to_string()
@@ -525,6 +627,8 @@ impl App {
             .map_err(|e| format!("the save does not replay: {e:?}"))?;
         self.director = Director::new(&game, false);
         self.game = game;
+        self.verdict = None;
+        self.unannounced = None;
         self.scenario = save.scenario;
         self.pending = None;
         self.offers.clear();

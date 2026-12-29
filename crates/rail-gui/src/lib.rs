@@ -128,14 +128,10 @@ impl Session {
     }
 
     /// Lets the clock run for a frame's worth of time. It stops by itself if nobody has touched
-    /// the window for as long as ninety days of the game.
+    /// the window for a while.
     pub fn frame(&mut self, elapsed: Duration) -> bool {
         self.idle += elapsed;
-        let longest = self
-            .app
-            .seconds_per_day()
-            .map_or(Duration::ZERO, |s| Duration::from_secs(s * 90));
-        if self.idle > longest || !self.app.tick_clock(elapsed) {
+        if self.idle > rail_app::IDLE_LIMIT || !self.app.tick_clock(elapsed) {
             return false;
         }
         self.since_journal += elapsed;

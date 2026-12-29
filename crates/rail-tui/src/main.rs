@@ -70,7 +70,7 @@ fn main() -> ExitCode {
     }
     while !app.finished() {
         // On a terminal with the clock running, a status line above the prompt ticks along.
-        let ticking = live && app.seconds_per_day().is_some();
+        let ticking = live && app.day_millis().is_some();
         let prompt = if ticking {
             format!("{}\n> ", app.status_line(true))
         } else {
@@ -105,7 +105,11 @@ fn main() -> ExitCode {
             }
             continue;
         }
-        if writeln!(out, "{}", app.execute(&line)).is_err() {
+        let mut reply = app.execute(&line);
+        if let Some(verdict) = app.take_announcement() {
+            reply = format!("{reply}\n{verdict}");
+        }
+        if writeln!(out, "{reply}").is_err() {
             break;
         }
     }
@@ -130,6 +134,9 @@ fn wait_while_running(
                 last = now;
                 // Save the cursor, rewrite the line above, and put the cursor back, so that a
                 // half-typed command is left alone.
+                if let Some(verdict) = app.take_announcement() {
+                    write!(out, "\n{verdict}\n> ").ok()?;
+                }
                 let status = app.status_line(running);
                 write!(out, "\x1b7\x1b[1A\r\x1b[2K{status}\x1b8")
                     .and_then(|()| out.flush())

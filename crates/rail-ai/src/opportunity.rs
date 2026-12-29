@@ -77,11 +77,7 @@ impl Ai {
     fn budget(&self, game: &Game) -> Option<Money> {
         let co = game.world().companies.get(self.company as usize)?;
         let limit = game.credit_limit(self.company) / 2;
-        let headroom = if self.profile.borrows {
-            (limit - co.loan).max(0)
-        } else {
-            0
-        };
+        let headroom = (limit - co.loan).max(0);
         let budget = (co.cash - self.profile.reserve).saturating_add(headroom);
         (budget > 0).then_some(budget)
     }

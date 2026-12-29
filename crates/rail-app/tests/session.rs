@@ -190,12 +190,17 @@ fn the_clock_runs_while_the_player_thinks_at_harder_levels() {
     assert_eq!(tick(&easy), 0, "the clock is stopped on Level");
 
     let mut rising = App::new("england", 1, false).unwrap();
-    assert!(rising.pass_time(second).is_none());
-    assert_eq!(tick(&rising), 144, "a tenth of a day in one second");
-    let news = rising.pass_time(second * 30).unwrap();
+    let tenth = Duration::from_millis(100);
+    assert!(rising.pass_time(tenth).is_none());
+    assert_eq!(
+        tick(&rising),
+        144,
+        "a tenth of a day in a tenth of a second"
+    );
+    let news = rising.pass_time(second * 3).unwrap();
     assert!(news.contains("3 day(s) pass"), "{news}");
     let before = tick(&rising);
-    assert!(rising.run_clock(second, second));
+    assert!(rising.run_clock(tenth, second));
     assert_eq!(tick(&rising), before + 144);
     let status = rising.status_line(true);
     assert!(
@@ -209,9 +214,12 @@ fn the_clock_runs_while_the_player_thinks_at_harder_levels() {
     assert!(rising.status_line(false).contains("stopped"));
     ask(&mut rising, "pause");
     assert!(rising.pass_time(second * 60).is_none());
-    assert_eq!(rising.seconds_per_day(), None);
+    assert_eq!(rising.day_millis(), None);
     ask(&mut rising, "resume");
-    assert_eq!(rising.seconds_per_day(), Some(10));
+    assert_eq!(rising.day_millis(), Some(1_000));
+    ask(&mut rising, "speed 5");
+    assert_eq!((rising.day_millis(), rising.speed()), (Some(200), 5));
+    assert!(ask(&mut rising, "speed 99").contains("from 1 to 10"));
 
     let mut expert = App::new("england@summit", 1, false).unwrap();
     assert!(ask(&mut expert, "pause").contains("does not stop"));
@@ -335,4 +343,27 @@ fn idle_line_counts_only_at_its_sale_value() {
         &format!("orders 1 s{} s{}", stations[0], stations[1]),
     );
     assert!(app.game().net_worth(0) > idle);
+}
+
+#[test]
+fn the_game_is_judged_once_on_the_appointed_day() {
+    let mut app = App::new("england@level", 1, false).unwrap();
+    assert_eq!(app.judged_in(), 1960);
+    assert!(ask(&mut app, "rivals").contains("Standings so far"));
+    app.judge_in(1831);
+    // Asked for two years, time stops on the day itself.
+    ask(&mut app, "run 730");
+    assert_eq!(app.game().world().tick, rail_core::num::TICKS_PER_YEAR);
+    let verdict = app.take_announcement().unwrap();
+    assert!(verdict.contains("You have been beaten") || verdict.contains("You have won"));
+    assert!(
+        verdict.contains("1. ") && verdict.contains("3. "),
+        "{verdict}"
+    );
+    assert!(app.take_announcement().is_none());
+    assert!(ask(&mut app, "rivals").contains("Final standings"));
+    // Play may go on, but there is no second judgement.
+    ask(&mut app, "month");
+    assert!(app.game().world().tick > rail_core::num::TICKS_PER_YEAR);
+    assert!(app.take_announcement().is_none());
 }

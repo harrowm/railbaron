@@ -124,6 +124,9 @@ impl Window {
         if !matches!(self.dialog, Some(Dialog::Quote(_) | Dialog::Sure(_))) {
             self.running = self.session.frame(elapsed);
         }
+        if let Some(verdict) = self.session.app.take_announcement() {
+            self.dialog = Some(Dialog::Notice(verdict));
+        }
         if self.seen_game != self.session.games {
             self.seen_game = self.session.games;
             self.map.reset(self.session.app.game());
@@ -146,6 +149,13 @@ impl Window {
                 let command = if self.running { "pause" } else { "resume" };
                 self.session.command(command);
             }
+            for speed in [1, 2, 5] {
+                let chosen = self.session.app.speed() == speed;
+                if ui.selectable_label(chosen, format!("{speed}x")).clicked() {
+                    self.session.command(&format!("speed {speed}"));
+                }
+            }
+            ui.separator();
             for (label, command) in [("+Day", "day"), ("+Week", "week"), ("+Month", "month")] {
                 if ui.button(label).clicked() {
                     self.session.command(command);

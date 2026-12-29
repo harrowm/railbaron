@@ -123,6 +123,7 @@ impl Window {
         let app = &self.session.app;
         let game = app.game();
         let w = game.world();
+        ui.label(app.standing());
         egui::Grid::new("rivals")
             .striped(true)
             .min_col_width(60.0)

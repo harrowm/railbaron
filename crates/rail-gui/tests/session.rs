@@ -43,8 +43,8 @@ fn the_clock_runs_on_rising_and_stops_when_left_alone() {
     let start = s.app.game().world().tick;
     assert!(s.frame(Duration::from_secs(1)));
     assert!(s.app.game().world().tick > start);
-    // Ninety days at ten seconds a day.
-    assert!(!s.frame(Duration::from_secs(901)));
+    // Five minutes without a touch stops it.
+    assert!(!s.frame(Duration::from_secs(301)));
     s.touched();
     assert!(s.frame(Duration::from_secs(1)));
     assert!(!session("level").frame(Duration::from_secs(1)));
