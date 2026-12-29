@@ -5,6 +5,7 @@
 use crate::view::{Thing, View, from_metres, middle_of, name_of, thing_at};
 use eframe::egui::{self, Color32, Pos2, Stroke, Vec2};
 use rail_core::world::{Game, NOBODY, NodeKind, TrainState};
+use std::collections::BTreeMap;
 
 /// The colours of the companies, the player's first.
 pub const LIVERY: [Color32; 4] = [
@@ -237,14 +238,35 @@ impl Map {
 fn track(painter: &egui::Painter, game: &Game, zoom: f32, screen: &impl Fn((f32, f32)) -> Pos2) {
     let w = game.world();
     let width = (zoom * 0.12).clamp(1.5, 4.0);
-    for (id, s) in (0u32..).zip(&w.segments).filter(|(_, s)| s.owner != NOBODY) {
-        let (Some(a), Some(b)) = (w.nodes.get(s.a as usize), w.nodes.get(s.b as usize)) else {
+    let owned = || (0u32..).zip(&w.segments).filter(|(_, s)| s.owner != NOBODY);
+    // Companies often survey the same ground; their lines are then drawn side by side.
+    let mut sharing: BTreeMap<(u32, u32), Vec<u32>> = BTreeMap::new();
+    for (_, s) in owned() {
+        let owners = sharing.entry((s.a.min(s.b), s.a.max(s.b))).or_default();
+        if !owners.contains(&s.owner) {
+            owners.push(s.owner);
+            owners.sort_unstable();
+        }
+    }
+    for (id, s) in owned() {
+        let (low, high) = (s.a.min(s.b), s.a.max(s.b));
+        let (Some(a), Some(b)) = (w.nodes.get(low as usize), w.nodes.get(high as usize)) else {
             continue;
         };
-        let ends = [
+        let mut ends = [
             screen(from_metres(game, a.x_m, a.y_m)),
             screen(from_metres(game, b.x_m, b.y_m)),
         ];
+        if let Some(owners) = sharing.get(&(low, high)) {
+            #[allow(clippy::cast_precision_loss)]
+            let (place, of) = (
+                owners.iter().position(|&o| o == s.owner).unwrap_or(0) as f32,
+                owners.len() as f32,
+            );
+            let along = (ends[1] - ends[0]).normalized();
+            let aside = Vec2::new(-along.y, along.x) * (place - (of - 1.0) / 2.0) * width * 1.3;
+            ends = [ends[0] + aside, ends[1] + aside];
+        }
         if s.siding || game.twin(id).is_some() {
             // Two lines side by side.
             painter.line_segment(ends, Stroke::new(width * 2.6, livery(s.owner)));

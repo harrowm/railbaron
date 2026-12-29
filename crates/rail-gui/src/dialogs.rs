@@ -9,6 +9,8 @@ use eframe::egui;
 pub enum Dialog {
     /// A quoted price: build it or not.
     Quote(String),
+    /// Why nothing was done.
+    Notice(String),
     /// A command which destroys something, awaiting a second thought.
     Sure(String),
     /// A new train service.
@@ -75,6 +77,7 @@ impl Dialog {
     const fn title(&self) -> &'static str {
         match self {
             Self::Quote(_) => "Price",
+            Self::Notice(_) => "Not done",
             Self::Sure(_) => "Are you sure?",
             Self::Service { .. } => "New service",
             Self::Money { .. } => "Money",
@@ -142,6 +145,12 @@ impl Window {
                         then = Then::Close;
                     }
                 });
+            }
+            Dialog::Notice(text) => {
+                ui.label(text.as_str());
+                if ui.button("OK").clicked() {
+                    then = Then::Close;
+                }
             }
             Dialog::Sure(command) => {
                 ui.label(format!("This cannot be undone:  {command}"));

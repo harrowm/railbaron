@@ -324,14 +324,22 @@ impl App {
 
     /// Carries out one command line and returns what to show.
     pub fn execute(&mut self, line: &str) -> String {
+        self.attempt(line).unwrap_or_else(|e| e)
+    }
+
+    /// As [`Self::execute`], but telling a refusal apart from a reply.
+    ///
+    /// # Errors
+    /// Why the command was not carried out.
+    pub fn attempt(&mut self, line: &str) -> Result<String, String> {
         let words = text::words(line);
         let Some((verb, rest)) = words.split_first() else {
-            return String::new();
+            return Ok(String::new());
         };
         let rest: Vec<&str> = rest.iter().map(String::as_str).collect();
         let result = self.dispatch(verb, &rest);
         self.write_journal();
-        result.unwrap_or_else(|e| e)
+        result
     }
 
     fn dispatch(&mut self, verb: &str, args: &[&str]) -> Result<String, String> {

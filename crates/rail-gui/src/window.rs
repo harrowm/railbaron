@@ -72,8 +72,13 @@ impl Window {
     /// Carries out a command chosen with the mouse, and asks `yes` or no if it quoted a price.
     pub fn run(&mut self, command: &str) {
         let reply = self.session.command(command);
+        let verb = command.split_whitespace().next().unwrap_or("");
         if self.session.app.awaiting() {
             self.dialog = Some(Dialog::Quote(reply));
+        } else if self.session.refused || matches!(verb, "line" | "service") {
+            // Nothing was built: say why where it cannot be missed. A price that cannot be met
+            // comes without a question.
+            self.dialog = Some(Dialog::Notice(reply));
         }
     }
 

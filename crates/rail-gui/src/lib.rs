@@ -33,6 +33,8 @@ pub struct Session {
     pub history: Vec<String>,
     /// The reply to the last command.
     pub reply: String,
+    /// True if the last command was refused.
+    pub refused: bool,
     /// Counts the games begun or loaded, so that the map knows to start afresh.
     pub games: u32,
     /// Whether new games are logged under `logs/`.
@@ -52,6 +54,7 @@ impl Session {
             screen: Vec::new(),
             history: Vec::new(),
             reply: String::new(),
+            refused: false,
             games: 0,
             logging: false,
             since_journal: Duration::ZERO,
@@ -106,7 +109,9 @@ impl Session {
         self.touched();
         self.say(&format!("> {line}"));
         self.history.push(line.to_string());
-        self.reply = self.app.execute(line);
+        let result = self.app.attempt(line);
+        self.refused = result.is_err();
+        self.reply = result.unwrap_or_else(|e| e);
         let reply = self.reply.clone();
         self.say(&reply);
         if line.starts_with("load ") && reply.starts_with("Loaded") {

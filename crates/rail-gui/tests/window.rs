@@ -85,6 +85,28 @@ fn a_quoted_price_asks_and_escape_declines() {
 }
 
 #[test]
+fn a_line_that_cannot_be_built_says_so_in_front_of_the_player() {
+    let (ctx, mut w) = window();
+    // The first long line takes nearly the whole opening purse.
+    w.run("line London Glasgow");
+    w.run("yes");
+    w.dialog = None;
+    w.run("line London Edinburgh");
+    assert!(
+        matches!(&w.dialog, Some(Dialog::Notice(t)) if t.contains("Borrow")),
+        "{:?}",
+        w.dialog
+    );
+    frame(&ctx, &mut w, vec![]);
+    w.dialog = None;
+    w.run("enlarge s9");
+    assert!(matches!(w.dialog, Some(Dialog::Notice(_))));
+    w.dialog = None;
+    w.run("money");
+    assert!(w.dialog.is_none());
+}
+
+#[test]
 fn clicking_two_towns_with_the_line_tool_quotes_a_line() {
     let (ctx, mut w) = window();
     frame(&ctx, &mut w, vec![]);
