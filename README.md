@@ -38,6 +38,9 @@ trains    money    rivals    help
 Passenger fares are high while the railway has no rival and fall as motor cars arrive, sooner in
 America than in Britain.
 
+`tariff <percent>` sets your rates from 50 to 150. Above 100, trade goes elsewhere faster than
+the price rises, so trains run part empty.
+
 ## Game logs
 
 Every game played in the terminal is logged to `logs/`, with your commands and the rivals'. The log is

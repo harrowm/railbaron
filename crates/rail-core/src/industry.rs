@@ -288,7 +288,7 @@ impl Game {
             .map_or(BP, |c| c.tariff_bp);
         let factors = [
             pricing::distance_bp(distance, category),
-            demand,
+            pricing::blended_bp(units - left, left, demand),
             pricing::freshness_bp(perish, age),
             mul_bp(
                 pricing::era_bp(self.year()),

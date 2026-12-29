@@ -4,7 +4,7 @@
 use crate::defs::{ResourceId, WagonClass};
 use crate::num::{BP, TICKS_PER_DAY};
 use crate::station::load_rate_bp;
-use crate::world::{Game, LoadMode, StationId, Train};
+use crate::world::{CompanyId, Game, LoadMode, StationId, Train};
 use alloc::vec::Vec;
 
 /// Shortest stop, ticks.
@@ -36,16 +36,28 @@ impl Game {
             LoadMode::WaitTicks(n) => !busy && dwell >= n,
             LoadMode::WaitFull => {
                 dwell >= MAX_WAIT
-                    || !busy && t.wagons.iter().all(|w| w.units() >= self.capacity(w.class))
+                    || !busy
+                        && t.wagons
+                            .iter()
+                            .all(|w| w.units() >= self.fill(t.owner, w.class))
             }
         }
     }
 
-    fn capacity(&self, class: WagonClass) -> u32 {
-        self.defs
+    /// How much of a wagon a company can fill: a dear tariff leaves it part empty.
+    fn fill(&self, company: CompanyId, class: WagonClass) -> u32 {
+        let capacity = self
+            .defs
             .wagons
             .get(class.index())
-            .map_or(0, |w| w.capacity)
+            .map_or(0, |w| w.capacity);
+        let tariff = self
+            .w
+            .companies
+            .get(company as usize)
+            .map_or(BP, |c| c.tariff_bp);
+        let willing = i64::from(capacity) * crate::pricing::willing_bp(tariff);
+        u32::try_from((willing + BP - 1) / BP).unwrap_or(capacity)
     }
 
     /// Loading speed for a commodity here, units per minute in basis points.
@@ -146,7 +158,9 @@ impl Game {
         // A wagon carries one commodity: top up a part load before opening an empty one.
         let choose = |empty: bool| {
             t.wagons.iter().enumerate().find_map(|(w, wagon)| {
-                let room = self.capacity(wagon.class).saturating_sub(wagon.units());
+                let room = self
+                    .fill(t.owner, wagon.class)
+                    .saturating_sub(wagon.units());
                 if room == 0 || wagon.cargo.is_empty() != empty {
                     return None;
                 }

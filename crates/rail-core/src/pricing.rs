@@ -83,6 +83,25 @@ pub fn travel_bp(category: Category, year: u16, region: Regions) -> i64 {
     last.1
 }
 
+/// The share of a full load that shippers and travellers will send at a given tariff. Above the
+/// standard rate more and more of them go by road or canal instead, faster than the rate rises,
+/// so that a train of dear fares runs part empty and earns less than a full one.
+#[must_use]
+pub fn willing_bp(tariff_bp: i64) -> i64 {
+    (BP - (tariff_bp - BP).max(0).saturating_mul(12) / 10).clamp(0, BP)
+}
+
+/// Demand factor for a delivery of which a works took `fed` units at the full rate and a town
+/// took `sold` at its own.
+#[must_use]
+pub fn blended_bp(fed: u32, sold: u32, town_bp: i64) -> i64 {
+    let units = i64::from(fed) + i64::from(sold);
+    if units == 0 {
+        return BP;
+    }
+    (i64::from(fed) * BP + i64::from(sold) * town_bp) / units
+}
+
 /// Payment for a delivery.
 #[must_use]
 pub fn payout(units: u32, base_price: Money, factors_bp: [i64; 5]) -> Money {
@@ -128,6 +147,22 @@ mod tests {
         assert!((1830..1960).all(|y| fare(y + 1) <= fare(y)));
         assert!(travel_bp(Passenger, 1925, Regions::USA) < fare(1925));
         assert_eq!(travel_bp(Raw, 1960, Regions::ENGLAND), BP);
+    }
+
+    #[test]
+    fn a_dear_tariff_earns_less_than_the_standard_one() {
+        assert_eq!(willing_bp(5_000), BP);
+        assert_eq!(willing_bp(BP), BP);
+        assert_eq!(willing_bp(15_000), 4_000);
+        assert!((101..=150).all(|pc| mul_bp(pc * 100, willing_bp(pc * 100)) < BP));
+    }
+
+    #[test]
+    fn only_the_towns_share_is_discounted() {
+        assert_eq!(blended_bp(0, 0, 4_000), BP);
+        assert_eq!(blended_bp(0, 10, 4_000), 4_000);
+        assert_eq!(blended_bp(10, 0, 4_000), BP);
+        assert_eq!(blended_bp(30, 10, 4_000), 8_500);
     }
 
     #[test]

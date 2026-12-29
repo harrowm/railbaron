@@ -161,7 +161,7 @@ fn damaged_saves_are_refused_without_panicking() {
         Err(LoadError::Version)
     );
     assert_eq!(
-        SaveGame::from_text("railbaron-save 6\nx\n"),
+        SaveGame::from_text("railbaron-save 7\nx\n"),
         Err(LoadError::Line(2))
     );
     for bad in [
@@ -171,7 +171,7 @@ fn damaged_saves_are_refused_without_panicking() {
         "1 0 buy 0 0 99",
         "x",
     ] {
-        let text = format!("railbaron-save 6\ns 1 1\n{bad}\n");
+        let text = format!("railbaron-save 7\ns 1 1\n{bad}\n");
         assert_eq!(SaveGame::from_text(&text), Err(LoadError::Line(3)), "{bad}");
     }
 }

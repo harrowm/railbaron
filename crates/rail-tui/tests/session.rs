@@ -267,6 +267,13 @@ fn ideas_are_numbered_and_taken_without_a_further_yes() {
 }
 
 #[test]
+fn a_dear_tariff_is_warned_of() {
+    let mut app = App::new("england@level", 1, false).unwrap();
+    assert!(ask(&mut app, "tariff 130").contains("fill to 64%"));
+    assert_eq!(ask(&mut app, "tariff 90"), "Rates posted.");
+}
+
+#[test]
 fn an_unknown_scenario_is_refused() {
     assert!(App::new("mars", 1, false).is_none());
 }

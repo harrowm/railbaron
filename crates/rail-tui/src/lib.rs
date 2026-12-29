@@ -417,7 +417,15 @@ impl App {
             }
             "tariff" => {
                 let bp = number(0)?.saturating_mul(100);
-                self.send(Command::SetTariff { bp }, "Rates posted.")?
+                self.send(Command::SetTariff { bp }, "Rates posted.")?;
+                let full = rail_core::pricing::willing_bp(bp) / 100;
+                if full < 100 {
+                    format!(
+                        "Rates posted. At that price trade goes elsewhere: trains fill to {full}%."
+                    )
+                } else {
+                    "Rates posted.".into()
+                }
             }
             "day" | "d" => self.run_days(1),
             "week" | "w" => self.run_days(7),
