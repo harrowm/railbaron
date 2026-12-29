@@ -17,7 +17,7 @@ report=$(mktemp)
 trap 'rm -f "$report"' EXIT
 # The terminal and CLI front ends are thin shells over the engine and are left out of the measure.
 cargo llvm-cov report --workspace --json --summary-only \
-    --ignore-filename-regex 'crates/rail-tui/|crates/rail-cli/|examples/' > "$report"
+    --ignore-filename-regex 'crates/rail-(tui|app|gui|cli)/|examples/' > "$report"
 
 python3 -I - "$report" "$floors" "$raise" <<'PY'
 import json, os, sys

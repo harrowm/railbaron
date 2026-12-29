@@ -6,6 +6,8 @@ members = [
     "crates/rail-ai",
     "crates/rail-cli",
     "crates/rail-tui",
+    "crates/rail-app",
+    "crates/rail-gui",
 ]
 
 [workspace.package]

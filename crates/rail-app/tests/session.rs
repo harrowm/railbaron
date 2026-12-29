@@ -3,7 +3,7 @@
 // Test helpers may unwrap; clippy only exempts `#[test]` bodies by itself.
 #![allow(clippy::unwrap_used)]
 
-use rail_tui::App;
+use rail_app::App;
 
 fn ask(app: &mut App, line: &str) -> String {
     let out = app.execute(line);

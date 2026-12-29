@@ -69,3 +69,6 @@ Each decision made while building, with the reason. Newest last.
   rate), both as it arrives at a station and in how full a train can load, so overcharging does not pay
   except where a glutted town makes carrying less worth more. A town's
   saturation discount applies only to the part of a delivery the town buys. Save version 7.
+- D27: An interim windowed front end, `rail-gui`, uses `eframe`/`egui`. It is the one exception to D1:
+  the engine, computer players, shared game logic (`rail-app`) and terminal game stay dependency-free.
+  Menus and clicks build the same command lines the terminal accepts, so saves and logs are shared.

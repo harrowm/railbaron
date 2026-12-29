@@ -1,6 +1,16 @@
-# The workspace has no external dependencies by design; this keeps it that way visible.
+# The engine, the computer players and the terminal game have no external dependencies. The windowed
+# front end (rail-gui) is the one exception (decision D27); these are the licences it brings in.
 [licenses]
-allow = ["MIT", "Apache-2.0"]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    # The fonts built into the window library.
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+]
 
 [advisories]
 version = 2

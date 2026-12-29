@@ -9,9 +9,7 @@ authors.workspace = true
 description = "railbaron: rail-tui"
 
 [dependencies]
-rail-core = { path = "../rail-core" }
-rail-data = { path = "../rail-data" }
-rail-ai = { path = "../rail-ai" }
+rail-app = { path = "../rail-app" }
 
 [lints]
 workspace = true

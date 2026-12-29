@@ -1,4 +1,5 @@
-//! The player's side of the railway: the map, the reports and the commands typed at the prompt.
+//! The player's side of the railway, shared by the front ends: reports, advice, building and the
+//! commands a player can give.
 //! It changes the world only by submitting commands, as the computer companies do.
 
 mod advice;
@@ -43,6 +44,8 @@ pub struct App {
     offers: Vec<Option<advice::Offer>>,
     /// Monthly traffic returns, from which improvements are priced.
     books: books::Books,
+    /// Whether replies may include the drawn text map; a windowed front end has its own.
+    pictures: bool,
 }
 
 const HELP: &str = "\
@@ -86,6 +89,7 @@ impl App {
             paused: false,
             offers: Vec::new(),
             books: books::Books::default(),
+            pictures: true,
         })
     }
 
@@ -185,6 +189,38 @@ impl App {
         Some(format!("While you were thinking:\n{out}"))
     }
 
+    /// Leaves the drawn text map out of the opening screen and the reply to `load`.
+    pub const fn without_pictures(&mut self) {
+        self.pictures = false;
+    }
+
+    /// Lets `elapsed` of the player's time pass on the game's clock, without writing the log:
+    /// for front ends which draw many times a second. False if the clock is standing still.
+    pub fn tick_clock(&mut self, elapsed: std::time::Duration) -> bool {
+        let Some(ticks) = self.clock_ticks(elapsed) else {
+            return false;
+        };
+        self.advance(ticks);
+        true
+    }
+
+    /// Writes the game log now.
+    pub fn save_journal(&mut self) {
+        self.write_journal();
+    }
+
+    /// The newest headline.
+    #[must_use]
+    pub fn headline(&self) -> &str {
+        self.news.latest()
+    }
+
+    /// An amount of pence or cents as the player sees it.
+    #[must_use]
+    pub fn format_money(&self, amount: i64) -> String {
+        self.money(amount)
+    }
+
     /// The game being played.
     #[must_use]
     pub const fn game(&self) -> &Game {
@@ -200,11 +236,15 @@ impl App {
     /// The opening screen.
     #[must_use]
     pub fn welcome(&self) -> String {
+        let map = if self.pictures {
+            format!("{}\n\n", self.map_view())
+        } else {
+            String::new()
+        };
         format!(
-            "{}\n\nYou run {} from {}, on the {} level. Rivals are building too.\n\
+            "{map}You run {} from {}, on the {} level. Rivals are building too.\n\
              Start with `ideas`, then `idea 1` to do the first of them, then `month`.\n\
              `help` lists every command.",
-            self.map_view(),
             self.my_name(),
             self.game.year(),
             self.level(),
@@ -467,7 +507,11 @@ impl App {
         self.offers.clear();
         self.books = books;
         self.news = news::News::default();
-        Ok(format!("Loaded {file}.\n{}", self.map_view()))
+        Ok(if self.pictures {
+            format!("Loaded {file}.\n{}", self.map_view())
+        } else {
+            format!("Loaded {file}.")
+        })
     }
 }
 

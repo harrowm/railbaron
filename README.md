@@ -14,6 +14,14 @@ front end. The first front end is a terminal game. Licence MIT OR Apache-2.0; cl
 
 ## Play
 
+In a window, with menus and a text screen (needs Rust 1.96 or later):
+
+```sh
+cargo run --release -p rail-gui -- --scenario england --level rising
+```
+
+Or in the terminal:
+
 ```sh
 cargo run --release -p rail-tui -- --scenario england   # or usa
 cargo run --release -p rail-tui -- --level summit       # level, rising, steep or summit

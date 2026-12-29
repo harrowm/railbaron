@@ -1,7 +1,7 @@
 //! The terminal game: reads a line, carries it out, prints the result. All the logic is in the
 //! library so that whole sessions can be tested.
 
-use rail_tui::App;
+use rail_app::App;
 use std::io::{BufRead, IsTerminal, Write};
 use std::process::ExitCode;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
