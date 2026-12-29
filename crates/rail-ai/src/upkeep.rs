@@ -4,12 +4,14 @@
 use crate::Ai;
 use crate::opportunity::MAX_PER_STRETCH;
 use rail_core::defs::WagonClass;
-use rail_core::num::TICKS_PER_YEAR;
-use rail_core::world::{Command, Game, TrainState};
-use std::collections::BTreeMap;
+use rail_core::num::{Money, TICKS_PER_YEAR};
+use rail_core::world::{Command, Game, StationId, Train, TrainState};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Most trains on one route.
 const MAX_PER_ROUTE: usize = 2;
+/// A train is kept if a year's takings reach this percentage of what it costs to keep.
+const KEEP_PCT: i64 = 200;
 
 impl Ai {
     pub(crate) fn ease_congestion(&self, game: &mut Game) {
@@ -228,10 +230,12 @@ impl Ai {
         }
     }
 
-    /// Once a year, takes off any train that did not earn its keep and remembers not to try
-    /// that traffic again.
+    /// Once a year, takes off any train that did not earn enough against what it costs to keep
+    /// (engine, and its share of the line and stations), and remembers not to try that traffic
+    /// again.
     pub(crate) fn cull_losers(&mut self, game: &mut Game) {
         let now = game.world().tick;
+        let costs = self.keep_costs(game);
         let mut losers = Vec::new();
         for (&id, t) in &game.world().trains {
             if t.owner != self.company {
@@ -241,12 +245,8 @@ impl Ai {
             if now - since < TICKS_PER_YEAR {
                 continue;
             }
-            let keep = game
-                .defs()
-                .locos
-                .get(usize::from(t.loco))
-                .map_or(0, |l| l.running_cost_per_day * 365 * 3 / 2);
-            if t.earned - then < keep {
+            let cost = costs.get(&id).copied().unwrap_or(0);
+            if t.earned - then < cost.saturating_mul(KEEP_PCT) / 100 {
                 losers.push(id);
             }
             self.takings.insert(id, (now, t.earned));
@@ -257,6 +257,106 @@ impl Ai {
         }
         self.takings
             .retain(|id, _| game.world().trains.contains_key(id));
+    }
+
+    /// The stretches a train runs over between its stops, as pairs of nodes.
+    fn route(&self, game: &Game, t: &Train) -> BTreeSet<(u32, u32)> {
+        let w = game.world();
+        let node = |s: StationId| w.stations.get(s as usize).map(|s| s.node);
+        let mut legs = BTreeSet::new();
+        for (i, order) in t.orders.iter().enumerate() {
+            let next = t.orders.get((i + 1) % t.orders.len());
+            let (Some(mut from), Some(to)) =
+                (node(order.station), next.and_then(|o| node(o.station)))
+            else {
+                continue;
+            };
+            for step in game.find_path(self.company, from, to).unwrap_or_default() {
+                legs.insert((from.min(step), from.max(step)));
+                from = step;
+            }
+        }
+        legs
+    }
+
+    /// What each of our trains costs a year: its running, and its share of the maintenance of
+    /// every stretch and station it uses, split among the trains using them.
+    fn keep_costs(&self, game: &Game) -> BTreeMap<u32, Money> {
+        let w = game.world();
+        let d = game.defs();
+        let ours = || w.trains.iter().filter(|(_, t)| t.owner == self.company);
+        let mut costs = BTreeMap::new();
+        let mut legs: BTreeMap<(u32, u32), Vec<u32>> = BTreeMap::new();
+        let mut calls: BTreeMap<StationId, Vec<u32>> = BTreeMap::new();
+        for (&id, t) in ours() {
+            let engine = d.locos.get(usize::from(t.loco));
+            costs.insert(id, engine.map_or(0, |l| l.running_cost_per_day * 365));
+            for leg in self.route(game, t) {
+                legs.entry(leg).or_default().push(id);
+            }
+            let stops: BTreeSet<StationId> = t.orders.iter().map(|o| o.station).collect();
+            for stop in stops {
+                calls.entry(stop).or_default().push(id);
+            }
+        }
+        let mut share = |users: &[u32], upkeep: Money| {
+            let each = upkeep / i64::try_from(users.len().max(1)).unwrap_or(1);
+            for id in users {
+                if let Some(c) = costs.get_mut(id) {
+                    *c = c.saturating_add(each);
+                }
+            }
+        };
+        for s in w.segments.iter().filter(|s| s.owner == self.company) {
+            if let Some(users) = legs.get(&(s.a.min(s.b), s.a.max(s.b))) {
+                let rate = d
+                    .tiers
+                    .get(usize::from(s.tier))
+                    .map_or(0, |t| t.maint_per_km_year);
+                share(users, s.len_m.saturating_mul(rate) / 1_000);
+            }
+        }
+        for (stop, users) in &calls {
+            let class = w.stations.get(*stop as usize).map(|s| usize::from(s.class));
+            let upkeep = class.and_then(|c| d.station_classes.get(c));
+            share(users, upkeep.map_or(0, |k| k.upkeep_year));
+        }
+        costs
+    }
+
+    /// Once a year, pulls up track no train runs over and closes stations no train calls at, so
+    /// that nothing is maintained for nothing.
+    pub(crate) fn clear_unused(&mut self, game: &mut Game) {
+        let now = game.world().tick;
+        if now - self.cleared < TICKS_PER_YEAR {
+            return;
+        }
+        self.cleared = now;
+        let w = game.world();
+        let mut used = BTreeSet::new();
+        let mut called = BTreeSet::new();
+        for t in w.trains.values().filter(|t| t.owner == self.company) {
+            used.extend(self.route(game, t));
+            called.extend(t.orders.iter().map(|o| o.station));
+        }
+        let spare: Vec<u32> = (0u32..)
+            .zip(&w.segments)
+            .filter(|(_, s)| {
+                s.owner == self.company && !used.contains(&(s.a.min(s.b), s.a.max(s.b)))
+            })
+            .map(|(id, _)| id)
+            .collect();
+        let shut: Vec<StationId> = (0u32..)
+            .zip(&w.stations)
+            .filter(|(id, s)| s.owner == self.company && !called.contains(id))
+            .map(|(id, _)| id)
+            .collect();
+        for segment in spare {
+            let _ = game.submit(self.company, Command::RemoveTrack { segment });
+        }
+        for station in shut {
+            let _ = game.submit(self.company, Command::RemoveStation { station });
+        }
     }
 
     /// Records a failed traffic so that it is not reopened.
@@ -280,5 +380,68 @@ impl Ai {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Director, Profile};
+    use rail_core::world::{LoadMode, Order};
+
+    fn owned(game: &Game) -> (usize, usize) {
+        let w = game.world();
+        let track = w.segments.iter().filter(|s| s.owner == 1).count();
+        let stations = w.stations.iter().filter(|s| s.owner == 1).count();
+        (track, stations)
+    }
+
+    #[test]
+    fn a_line_nobody_uses_is_pulled_up_and_a_used_one_is_kept() {
+        let mut game = rail_data::new_game("england", 5).unwrap();
+        let mut ai = Ai::new(1, Profile::by_index(0));
+        // A line with a train, and a second with stations but nothing running on it.
+        for (from, to) in [((31, 48), (37, 44)), ((28, 47), (29, 47))] {
+            for tile in [from, to] {
+                game.submit(1, Command::BuildStation { tile, class: 1 })
+                    .unwrap();
+            }
+            game.submit(1, Command::BuildTrack { from, to, tier: 0 })
+                .unwrap();
+        }
+        let stop = |tile| game.station_at_tile(tile).unwrap();
+        let (a, b) = (stop((31, 48)), stop((37, 44)));
+        let engine = ai.pick_loco(&game, 1_000_000).unwrap();
+        let train = game.world().next_train;
+        let buy = Command::BuyTrain {
+            station: a,
+            loco: engine,
+            wagons: vec![WagonClass::Box],
+        };
+        game.submit(1, buy).unwrap();
+        let orders = [a, b].map(|station| Order {
+            station,
+            mode: LoadMode::IfAvailable,
+        });
+        let orders = orders.to_vec();
+        game.submit(1, Command::SetOrders { train, orders })
+            .unwrap();
+        let before = owned(&game);
+        // The train bears its share of the line and both its stations.
+        let cost = ai.keep_costs(&game)[&train];
+        let engine_alone = game.defs().locos[usize::from(engine)].running_cost_per_day * 365;
+        assert!(cost > engine_alone, "{cost} against {engine_alone}");
+
+        // Too soon: nothing is touched in the first year.
+        ai.clear_unused(&mut game);
+        assert_eq!(owned(&game), before);
+        let mut idle = Director::default();
+        while game.world().tick < TICKS_PER_YEAR {
+            idle.step(&mut game, TICKS_PER_YEAR);
+        }
+        ai.clear_unused(&mut game);
+        let after = owned(&game);
+        assert_eq!(after.1, 2);
+        assert!(after.0 < before.0 && after.0 > 0, "{before:?} {after:?}");
     }
 }

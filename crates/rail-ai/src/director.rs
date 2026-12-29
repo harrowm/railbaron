@@ -66,6 +66,8 @@ pub struct Ai {
     pub(crate) failed: Vec<SchemeKey>,
     /// Per train, when it was last judged and what it had then earned.
     pub(crate) takings: BTreeMap<TrainId, (u64, Money)>,
+    /// When unused track was last cleared away.
+    pub(crate) cleared: u64,
 }
 
 impl Ai {
@@ -78,6 +80,7 @@ impl Ai {
             rejected: BTreeSet::new(),
             failed: Vec::new(),
             takings: BTreeMap::new(),
+            cleared: 0,
         }
     }
 
@@ -93,6 +96,7 @@ impl Ai {
         }
         self.stay_solvent(game);
         self.cull_losers(game);
+        self.clear_unused(game);
         self.ease_congestion(game);
         self.widen(game);
         self.enlarge_stations(game);

@@ -81,3 +81,8 @@ Each decision made while building, with the reason. Newest last.
   not count as goods). Passengers and mail pay 70% to 140% by journey speed: straight-line distance over
   time aboard, against a usual 20 km/h in 1830 rising to 80 km/h in 1960. Every wagon adds tare and load to
   the train's weight. Save version 9.
+- D30: Once a year a rival charges each train its engine's running cost plus its share of the maintenance of
+  the track and stations it uses (split among the trains using them), sells any train that took less than
+  twice that, and pulls up track and closes stations no train uses. In four 30-year computer games on Rising
+  the rivals ended 23% (England) and 43% (USA) richer than under the old rule. Over 10 years clearing costs
+  them worth, since the score counts idle track at full price and pulling it up returns a fifth.
