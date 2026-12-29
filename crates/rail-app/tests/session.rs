@@ -308,3 +308,31 @@ fn trains_can_be_mixed_and_remade() {
     assert!(ask(&mut again, &format!("load {}", dir.display())).contains("Loaded"));
     assert_eq!(again.game().state_hash(), hash);
 }
+
+#[test]
+fn idle_line_counts_only_at_its_sale_value() {
+    let mut app = App::new("england@level", 1, false).unwrap();
+    let start = app.game().net_worth(0);
+    ask(&mut app, "line London Birmingham");
+    ask(&mut app, "yes");
+    let spent = start - app.game().net_worth(0);
+    let cash = app.game().world().companies[0].cash;
+    // Nothing runs on it yet, so most of what was paid has gone from the score.
+    assert!(
+        spent > 0 && spent > (start - cash) / 2,
+        "{spent} of {}",
+        start - cash
+    );
+    let idle = app.game().net_worth(0);
+    let stations: Vec<u32> = (0u32..)
+        .zip(&app.game().world().stations)
+        .filter(|(_, s)| s.owner == 0)
+        .map(|(id, _)| id)
+        .collect();
+    ask(&mut app, &format!("buy s{} 0 1 coal", stations[0]));
+    ask(
+        &mut app,
+        &format!("orders 1 s{} s{}", stations[0], stations[1]),
+    );
+    assert!(app.game().net_worth(0) > idle);
+}

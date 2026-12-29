@@ -261,22 +261,12 @@ impl Ai {
 
     /// The stretches a train runs over between its stops, as pairs of nodes.
     fn route(&self, game: &Game, t: &Train) -> BTreeSet<(u32, u32)> {
-        let w = game.world();
-        let node = |s: StationId| w.stations.get(s as usize).map(|s| s.node);
-        let mut legs = BTreeSet::new();
-        for (i, order) in t.orders.iter().enumerate() {
-            let next = t.orders.get((i + 1) % t.orders.len());
-            let (Some(mut from), Some(to)) =
-                (node(order.station), next.and_then(|o| node(o.station)))
-            else {
-                continue;
-            };
-            for step in game.find_path(self.company, from, to).unwrap_or_default() {
-                legs.insert((from.min(step), from.max(step)));
-                from = step;
-            }
-        }
-        legs
+        let next = t.orders.iter().cycle().skip(1);
+        t.orders
+            .iter()
+            .zip(next)
+            .flat_map(|(a, b)| game.legs_between(self.company, a.station, b.station))
+            .collect()
     }
 
     /// What each of our trains costs a year: its running, and its share of the maintenance of
@@ -333,12 +323,7 @@ impl Ai {
         }
         self.cleared = now;
         let w = game.world();
-        let mut used = BTreeSet::new();
-        let mut called = BTreeSet::new();
-        for t in w.trains.values().filter(|t| t.owner == self.company) {
-            used.extend(self.route(game, t));
-            called.extend(t.orders.iter().map(|o| o.station));
-        }
+        let (used, called) = game.line_in_use(self.company);
         let spare: Vec<u32> = (0u32..)
             .zip(&w.segments)
             .filter(|(_, s)| {

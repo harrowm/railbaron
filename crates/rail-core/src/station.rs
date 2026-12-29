@@ -65,11 +65,7 @@ impl Game {
             return Err(Reject::Busy);
         }
         let (node, class) = (st.node, st.class);
-        let salvage = self
-            .defs
-            .station_classes
-            .get(usize::from(class))
-            .map_or(0, |d| d.cost / 4);
+        let salvage = self.station_salvage(class);
         for ind in &mut self.w.industries {
             ind.stations.retain(|&s| s != id);
         }

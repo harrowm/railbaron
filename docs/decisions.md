@@ -84,5 +84,6 @@ Each decision made while building, with the reason. Newest last.
 - D30: Once a year a rival charges each train its engine's running cost plus its share of the maintenance of
   the track and stations it uses (split among the trains using them), sells any train that took less than
   twice that, and pulls up track and closes stations no train uses. In four 30-year computer games on Rising
-  the rivals ended 23% (England) and 43% (USA) richer than under the old rule. Over 10 years clearing costs
-  them worth, since the score counts idle track at full price and pulling it up returns a fifth.
+  the rivals ended 23% (England) and 43% (USA) richer than under the old rule. (Measured before D31.)
+- D31: Net worth counts track and stations no train uses at what pulling them up would bring (a fifth and a
+  quarter of cost), not at cost. A newly built line counts at sale value until a train is ordered over it.

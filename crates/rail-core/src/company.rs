@@ -2,7 +2,9 @@
 //! costs of its line and stations, interest, and bankruptcy (plan 3.9).
 
 use crate::num::{DAYS_PER_YEAR, Money, mul_bp};
-use crate::world::{Company, CompanyId, Event, Game, Reject};
+use crate::world::{Company, CompanyId, Event, Game, NodeId, Reject, Segment, StationId};
+use alloc::collections::BTreeSet;
+use alloc::vec::Vec;
 
 /// Lowest freight tariff, basis points.
 pub const TARIFF_MIN_BP: i64 = 5_000;
@@ -116,14 +118,77 @@ impl Game {
             .fold(track, Money::saturating_add)
     }
 
-    /// Cash less debt, plus what the line, stations and fleet cost to provide (engines and wagons
-    /// at half, being second hand). This is the score of the game.
+    /// The stretches, as pairs of nodes (lower first), on a company's way between two stations.
+    #[must_use]
+    pub fn legs_between(
+        &self,
+        c: CompanyId,
+        from: StationId,
+        to: StationId,
+    ) -> Vec<(NodeId, NodeId)> {
+        let node = |s: StationId| self.w.stations.get(s as usize).map(|s| s.node);
+        let (Some(mut at), Some(end)) = (node(from), node(to)) else {
+            return Vec::new();
+        };
+        let path = self.find_path(c, at, end).unwrap_or_default();
+        path.into_iter()
+            .map(|next| {
+                let leg = (at.min(next), at.max(next));
+                at = next;
+                leg
+            })
+            .collect()
+    }
+
+    /// The stretches a company's trains run over and the stations they call at.
+    #[must_use]
+    pub fn line_in_use(&self, c: CompanyId) -> (BTreeSet<(NodeId, NodeId)>, BTreeSet<StationId>) {
+        let mut runs = BTreeSet::new();
+        let mut calls = BTreeSet::new();
+        for t in self.w.trains.values().filter(|t| t.owner == c) {
+            for (i, order) in t.orders.iter().enumerate() {
+                calls.insert(order.station);
+                if let Some(next) = t.orders.get((i + 1) % t.orders.len()) {
+                    runs.insert((order.station, next.station));
+                }
+            }
+        }
+        let used = runs
+            .into_iter()
+            .flat_map(|(from, to)| self.legs_between(c, from, to))
+            .collect();
+        (used, calls)
+    }
+
+    /// What pulling up a stretch of track brings in.
+    pub(crate) fn track_salvage(&self, s: &Segment) -> Money {
+        self.defs
+            .tiers
+            .get(usize::from(s.tier))
+            .map_or(0, |t| s.len_m.saturating_mul(t.cost_per_km) / 1_000 / 5)
+    }
+
+    /// What closing a station of this class brings in.
+    pub(crate) fn station_salvage(&self, class: u8) -> Money {
+        self.defs
+            .station_classes
+            .get(usize::from(class))
+            .map_or(0, |d| d.cost / 4)
+    }
+
+    /// Cash less debt, plus what the line and stations in use cost to provide, what idle ones
+    /// would fetch if pulled up, and the fleet at half, being second hand. This is the score of
+    /// the game.
     #[must_use]
     pub fn net_worth(&self, c: CompanyId) -> Money {
         let Some(co) = self.w.companies.get(c as usize) else {
             return 0;
         };
+        let (used, called) = self.line_in_use(c);
         let track = self.w.segments.iter().filter(|s| s.owner == c).map(|s| {
+            if !used.contains(&(s.a.min(s.b), s.a.max(s.b))) {
+                return self.track_salvage(s);
+            }
             let per_km = self
                 .defs
                 .tiers
@@ -131,7 +196,11 @@ impl Game {
                 .map_or(0, |t| t.cost_per_km);
             s.len_m.saturating_mul(per_km) / 1_000
         });
-        let stations = self.w.stations.iter().filter(|s| s.owner == c).map(|s| {
+        let owned = (0u32..).zip(&self.w.stations).filter(|(_, s)| s.owner == c);
+        let stations = owned.map(|(id, s)| {
+            if !called.contains(&id) {
+                return self.station_salvage(s.class);
+            }
             self.defs
                 .station_classes
                 .get(usize::from(s.class))

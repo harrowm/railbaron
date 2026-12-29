@@ -117,11 +117,7 @@ impl Game {
                 }
             }
         }
-        let salvage = self
-            .defs
-            .tiers
-            .get(usize::from(s.tier))
-            .map_or(0, |t| s.len_m.saturating_mul(t.cost_per_km) / 1_000 / 5);
+        let salvage = self.track_salvage(&s);
         for n in [s.a, s.b] {
             if let Some(adj) = self.w.node_adj.get_mut(n as usize) {
                 adj.retain(|&x| x != seg);

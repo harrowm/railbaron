@@ -13,6 +13,7 @@
 - Menus and forms for building, trains and money; lines and stations are built by clicking the map, and
   quoted prices are confirmed with a button.
 - Separate windows for rivals, ideas, trains, money and engines.
+- Net worth counts idle track and stations only at what they would fetch if sold.
 - Rivals judge each train against its full upkeep, and pull up track and stations they no longer use.
 - Trains can carry mixed loads, and their wagons can be changed (`couple`, or the Wagons button). Passengers
   pay less on a mixed train; fast passenger and mail journeys pay more. Older saved games no longer load.
