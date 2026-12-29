@@ -1,6 +1,8 @@
 //! The windowed front end's memory of a game being played: the text screen, the commands typed or
 //! chosen from menus, and the clock. Nothing here draws, so that it can be tested without a window.
 
+pub mod view;
+
 use rail_app::App;
 use std::time::Duration;
 

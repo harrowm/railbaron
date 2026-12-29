@@ -6,6 +6,7 @@ mod advice;
 mod books;
 mod build;
 mod estimate;
+mod facts;
 mod map;
 mod news;
 mod report;

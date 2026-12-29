@@ -8,6 +8,8 @@
 - Computer-run rival companies and a headless balance runner.
 - Terminal game.
 - Windowed game (`rail-gui`): menus, a text screen and a live clock.
+- Its map: zoom and drag, signs for towns, works, stations and moving trains, jams ringed, and details of
+  whatever is clicked.
 - Wooden, iron and steel rail with axle-load limits; relaying and demolition.
 - Double track, one-way running, trains queuing behind one another, curve speed limits and tunnels.
 - Four difficulty levels (Level, Rising, Steep, Summit), net worth as the score, and a many-seed balance table.

@@ -1,7 +1,10 @@
-//! The main window: a menu bar, the status of the railway, the text screen and the command line.
+//! The main window: a menu bar, the status of the railway, the map with a panel about whatever is
+//! selected on it, the text screen and the command line.
 
+use crate::map::Map;
 use eframe::egui;
 use rail_gui::Session;
+use rail_gui::view::{Thing, name_of};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -9,6 +12,8 @@ use std::time::{Duration, Instant};
 /// The open window.
 pub struct Window {
     session: Session,
+    map: Map,
+    selected: Option<Thing>,
     input: String,
     /// Place in the command history while the arrow keys walk it.
     recall: Option<usize>,
@@ -22,6 +27,8 @@ pub struct Window {
 impl Window {
     pub fn new(session: Session, shot: Option<PathBuf>) -> Self {
         Self {
+            map: Map::new(session.app.game()),
+            selected: None,
             session,
             input: String::new(),
             recall: None,
@@ -97,6 +104,10 @@ impl Window {
             if field.lost_focus() && enter {
                 let line = std::mem::take(&mut self.input);
                 self.session.command(&line);
+                if line.trim_start().starts_with("load ") {
+                    self.map.reset(self.session.app.game());
+                    self.selected = None;
+                }
                 self.recall = None;
                 field.request_focus();
             }
@@ -116,6 +127,32 @@ impl Window {
                 field.request_focus();
             }
         });
+    }
+
+    fn details(&mut self, ui: &mut egui::Ui) {
+        let Some(thing) = self.selected else {
+            ui.label("Click something on the map.\n\nDrag to move it; scroll or pinch to zoom.");
+            return;
+        };
+        let app = &self.session.app;
+        ui.heading(name_of(app.game(), thing));
+        let text = match thing {
+            Thing::Station(id) => app.about_station(id),
+            Thing::Train(id) => app.about_train(id),
+            Thing::City(_) | Thing::Industry(_) => app.about_place(&name_of(app.game(), thing)),
+        };
+        egui::ScrollArea::vertical().show(ui, |ui| ui.label(text));
+    }
+
+    fn map_area(&mut self, ui: &mut egui::Ui) {
+        let jams = self.session.app.jam_spots();
+        let pointed = self
+            .map
+            .show(ui, self.session.app.game(), &jams, self.selected);
+        if let Some(thing) = pointed.clicked {
+            self.session.touched();
+            self.selected = thing;
+        }
     }
 
     fn text_screen(&self, ui: &mut egui::Ui) {
@@ -171,7 +208,16 @@ impl eframe::App for Window {
             self.status_bar(ui);
         });
         egui::Panel::bottom("command").show(root, |ui| self.command_line(ui));
-        egui::CentralPanel::default().show(root, |ui| self.text_screen(ui));
+        egui::Panel::bottom("text")
+            .resizable(true)
+            .default_size(230.0)
+            .show(root, |ui| self.text_screen(ui));
+        egui::Panel::right("details")
+            .default_size(260.0)
+            .show(root, |ui| self.details(ui));
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show(root, |ui| self.map_area(ui));
         if self.session.app.finished() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }

@@ -1,6 +1,7 @@
 //! The windowed game. All decisions are in the library; this file draws and reads the mouse and
 //! keyboard.
 
+mod map;
 mod shot;
 mod window;
 

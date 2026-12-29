@@ -1,7 +1,6 @@
 //! The ledgers and lists: places, stations, trains, accounts, rivals and engines for sale.
 
 use crate::{App, ME};
-use rail_core::world::TrainState;
 use std::fmt::Write as _;
 
 impl App {
@@ -176,17 +175,7 @@ impl App {
                 .iter()
                 .filter_map(|o| w.stations.get(o.station as usize).map(|s| s.name.as_str()))
                 .collect();
-            let state = match t.state {
-                TrainState::Moving => format!("running at {} mph", t.v_mms * 9 / 4_023),
-                TrainState::Loading { .. } => "at the platform".into(),
-                TrainState::WaitingSignal => "held at a signal".into(),
-                TrainState::WaitingPlatform => "waiting for a platform".into(),
-                TrainState::Standoff { .. } | TrainState::Yielding => {
-                    "stuck in a head-on meet".into()
-                }
-                TrainState::BrokenDown { .. } => "broken down".into(),
-                TrainState::Idle => "idle".into(),
-            };
+            let state = crate::facts::doing(t.state, t.v_mms);
             let _ = writeln!(
                 out,
                 "  train {id:<3} {engine:<18} {} wagons, {load:>3} aboard, earned {:>9}  {state}\n            {}",
