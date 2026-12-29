@@ -14,10 +14,8 @@ pub enum Tool {
     Line,
     /// A line, stations and a train between two places.
     Service {
-        /// What the train carries.
-        goods: String,
-        /// How many wagons it has.
-        wagons: u32,
+        /// What the train carries: goods, and the wagons for each.
+        load: Vec<(String, u32)>,
     },
     /// A station at a town or works.
     Station {
@@ -93,6 +91,22 @@ pub struct Building {
     /// The tool.
     pub tool: Tool,
     picks: Vec<String>,
+}
+
+/// A list of wagons as typed in one word: `Passengers:3,Mail:1`.
+#[must_use]
+pub fn load_list(load: &[(String, u32)]) -> String {
+    let parts: Vec<String> = load.iter().map(|(g, n)| format!("{g}:{n}")).collect();
+    quoted(&parts.join(","))
+}
+
+/// The end of a `service` command: one kind of goods and a number, or a list.
+#[must_use]
+pub fn load_words(load: &[(String, u32)]) -> String {
+    match load {
+        [(goods, wagons)] => format!("{} {wagons}", quoted(goods)),
+        _ => load_list(load),
+    }
 }
 
 /// A name as typed on the command line.
@@ -174,9 +188,7 @@ impl Building {
         self.picks.clear();
         Step::Run(match &self.tool {
             Tool::Line => format!("line {picks}"),
-            Tool::Service { goods, wagons } => {
-                format!("service {picks} {} {wagons}", quoted(goods))
-            }
+            Tool::Service { load } => format!("service {picks} {}", load_words(load)),
             Tool::Station { size } => format!("station {picks} {size}"),
             Tool::Enlarge => format!("enlarge {picks}"),
             Tool::Signal => format!("signal {picks}"),

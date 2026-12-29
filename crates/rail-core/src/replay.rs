@@ -9,7 +9,7 @@ use core::fmt::Write as _;
 use core::str::{FromStr, SplitAsciiWhitespace};
 
 /// Version of the save format. Bump when a command's shape or the rules it plays under change.
-pub const SAVE_VERSION: u32 = 8;
+pub const SAVE_VERSION: u32 = 9;
 
 /// One accepted command.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -142,6 +142,13 @@ fn write_cmd(s: &mut String, cmd: &Command) {
         }
         Command::UpgradeTrain { train, upgrade } => write!(s, "fit {train} {upgrade}"),
         Command::SellTrain { train } => write!(s, "sell {train}"),
+        Command::Reform { train, wagons } => {
+            let _ = write!(s, "reform {train}");
+            for w in wagons {
+                let _ = write!(s, " {}", w.index());
+            }
+            Ok(())
+        }
         Command::TakeLoan { amount } => write!(s, "borrow {amount}"),
         Command::RepayLoan { amount } => write!(s, "repay {amount}"),
         Command::SetTariff { bp } => write!(s, "tariff {bp}"),
@@ -193,6 +200,14 @@ fn read_entry(it: &mut SplitAsciiWhitespace<'_>) -> Option<LogEntry> {
                 loco,
                 wagons,
             }
+        }
+        "reform" => {
+            let train = num(it)?;
+            let mut wagons = Vec::new();
+            for w in it.by_ref() {
+                wagons.push(*WagonClass::ALL.get(w.parse::<usize>().ok()?)?);
+            }
+            Command::Reform { train, wagons }
         }
         "orders" => {
             let train = num(it)?;

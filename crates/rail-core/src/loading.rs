@@ -2,7 +2,7 @@
 //! speed set by the size of the station and the nature of the goods (plan 3.6, 3.8).
 
 use crate::defs::{ResourceId, WagonClass};
-use crate::num::{BP, TICKS_PER_DAY};
+use crate::num::{BP, TICKS_PER_DAY, mul_bp};
 use crate::station::load_rate_bp;
 use crate::world::{CompanyId, Game, LoadMode, StationId, Train};
 use alloc::vec::Vec;
@@ -124,7 +124,13 @@ impl Game {
         if units == 0 {
             return true;
         }
-        let (taken, paid) = self.deliver(t.owner, station, crate::world::Batch { units, ..batch });
+        let fare = self.fare_bp(t, station, batch);
+        let (taken, paid) = self.deliver(
+            t.owner,
+            station,
+            crate::world::Batch { units, ..batch },
+            fare,
+        );
         t.earned = t.earned.saturating_add(paid);
         if let Some(wagon) = t.wagons.get_mut(w) {
             if let Some(held) = wagon.cargo.get_mut(b) {
@@ -187,7 +193,9 @@ impl Game {
                 .sum()
         });
         let units = self.budget(t, station, res, room.min(held), spare);
-        for batch in self.take_cargo(station, res, units) {
+        let now = self.w.tick;
+        for mut batch in self.take_cargo(station, res, units) {
+            batch.boarded = now;
             self.credit_pickup(station, res, batch.units);
             if let Some(wagon) = t.wagons.get_mut(w) {
                 match wagon.cargo.iter_mut().find(|c| c.origin == batch.origin) {
@@ -197,6 +205,39 @@ impl Game {
             }
         }
         true
+    }
+
+    /// How the make-up of the train and the speed of the journey change what is paid.
+    fn fare_bp(&self, t: &Train, to: StationId, batch: crate::world::Batch) -> i64 {
+        let Some(category) = self
+            .defs
+            .resources
+            .get(usize::from(batch.res))
+            .map(|r| r.category)
+        else {
+            return BP;
+        };
+        let goods_wagons = t
+            .wagons
+            .iter()
+            .any(|w| !matches!(w.class, WagonClass::Passenger | WagonClass::MailVan));
+        let tile = self.w.terrain.tile_m;
+        let distance = match (
+            self.w.stations.get(to as usize),
+            self.w.stations.get(batch.origin as usize),
+        ) {
+            (Some(a), Some(b)) => {
+                let dx = i64::from(a.tx - b.tx) * tile;
+                let dy = i64::from(a.ty - b.ty) * tile;
+                crate::num::isqrt(dx * dx + dy * dy)
+            }
+            _ => 0,
+        };
+        let aboard = self.w.tick.saturating_sub(batch.boarded);
+        mul_bp(
+            crate::pricing::mixed_bp(category, goods_wagons),
+            crate::pricing::speed_bp(category, distance, aboard, self.year()),
+        )
     }
 
     /// Works whose goods are carried away count as served.

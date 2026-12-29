@@ -285,6 +285,7 @@ impl Game {
         match st.warehouse.iter_mut().rev().find(|b| b.res == res) {
             Some(b) if now.saturating_sub(b.born) < TICKS_PER_DAY => b.units += taken,
             _ => st.warehouse.push(Batch {
+                boarded: 0,
                 res,
                 units: taken,
                 origin: station,

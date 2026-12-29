@@ -190,6 +190,7 @@ impl Game {
             Command::SetOrders { train, orders } => self.cmd_set_orders(c, *train, orders),
             Command::UpgradeTrain { train, upgrade } => self.cmd_upgrade_train(c, *train, *upgrade),
             Command::SellTrain { train } => self.cmd_sell_train(c, *train),
+            Command::Reform { train, wagons } => self.cmd_reform(c, *train, wagons),
             Command::BuildStation { tile, class } => self.cmd_build_station(c, *tile, *class),
             Command::UpgradeStation { station, class } => {
                 self.cmd_upgrade_station(c, *station, *class)

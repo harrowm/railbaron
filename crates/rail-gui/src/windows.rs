@@ -209,9 +209,9 @@ impl Window {
     fn trains_pane(&mut self, ui: &mut egui::Ui) {
         let app = &self.session.app;
         let w = app.game().world();
-        let (mut show, mut sell) = (None, None);
+        let (mut show, mut sell, mut wagons) = (None, None, None);
         egui::Grid::new("trains").striped(true).show(ui, |ui| {
-            for head in ["Train", "Calls", "Earned", "Aboard", "", ""] {
+            for head in ["Train", "Calls", "Earned", "Aboard", "", "", ""] {
                 ui.strong(head);
             }
             ui.end_row();
@@ -229,6 +229,9 @@ impl Window {
                 if ui.button("Show").clicked() {
                     show = Some(id);
                 }
+                if ui.button("Wagons...").clicked() {
+                    wagons = Some(id);
+                }
                 if ui.button("Sell...").clicked() {
                     sell = Some(id);
                 }
@@ -237,6 +240,9 @@ impl Window {
         });
         if !w.trains.values().any(|t| t.owner == ME) {
             ui.label("You have no trains yet.");
+        }
+        if let Some(id) = wagons {
+            self.open_wagons(id);
         }
         if let Some(id) = show {
             self.show_train(id);

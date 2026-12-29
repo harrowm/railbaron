@@ -50,6 +50,30 @@ pub fn demand_bp(recent: i64, appetite: i64) -> i64 {
     BP - recent.clamp(0, appetite) * 6_000 / appetite
 }
 
+/// What passengers will pay on a train which also hauls goods: slow, dirty and shunted about.
+#[must_use]
+pub fn mixed_bp(category: Category, hauls_goods: bool) -> i64 {
+    if hauls_goods && category == Category::Passenger {
+        7_500
+    } else {
+        BP
+    }
+}
+
+/// The premium for a quick journey, or the discount for a slow one, on passengers and mail. The
+/// speed is of the straight line between the stations over the time aboard; what counts as quick
+/// rises from 20 km/h in 1830 to 80 km/h in 1960.
+#[must_use]
+pub fn speed_bp(category: Category, distance_m: i64, minutes: u64, year: u16) -> i64 {
+    if !matches!(category, Category::Passenger | Category::Mail) || minutes == 0 {
+        return BP;
+    }
+    // Hundredths of a kilometre an hour.
+    let speed = distance_m.max(0).saturating_mul(6) / i64::try_from(minutes).unwrap_or(i64::MAX);
+    let usual = 2_000 + i64::from(year.saturating_sub(1830)) * 6_000 / 130;
+    (BP + 4_000 * (speed - usual) / usual).clamp(7_000, 14_000)
+}
+
 /// General rise in money rates over the life of a scenario.
 #[must_use]
 pub fn era_bp(year: u16) -> i64 {
@@ -186,6 +210,13 @@ mod tests {
         assert_eq!(demand_bp(100, 200), 7_000);
         assert_eq!(appetite(240_000, 6_000), 576);
         assert_eq!(appetite(1_000, 6_000), 5);
+        assert_eq!(mixed_bp(Category::Passenger, true), 7_500);
+        assert_eq!(mixed_bp(Category::Mail, true), BP);
+        // 20 km in an hour is the usual thing in 1830; twice that earns the full premium.
+        assert_eq!(speed_bp(Category::Passenger, 20_000, 60, 1830), BP);
+        assert_eq!(speed_bp(Category::Mail, 40_000, 60, 1830), 14_000);
+        assert_eq!(speed_bp(Category::Passenger, 2_000, 60, 1830), 7_000);
+        assert_eq!(speed_bp(Category::Raw, 2_000, 60, 1830), BP);
         assert_eq!(demand_bp(10_000, 200), 4_000);
     }
 

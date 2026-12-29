@@ -240,6 +240,9 @@ impl Window {
                 if !w.trains.get(&id).is_some_and(|t| t.owner == ME) {
                     return;
                 }
+                if ui.button("Wagons...").clicked() {
+                    self.open_wagons(id);
+                }
                 if ui.button("Sell...").clicked() {
                     self.dialog = Some(Dialog::Sure(format!("sell {id}")));
                 }

@@ -26,7 +26,7 @@ fn haul(g: &mut Game, from: u32, to: u32, res: u16) -> i64 {
     let room = g.wanted(to, res, from);
     g.take_cargo(from, res, room.min(100))
         .into_iter()
-        .map(|b| g.deliver(0, to, b).1)
+        .map(|b| g.deliver(0, to, b, crate::num::BP).1)
         .sum()
 }
 

@@ -13,6 +13,8 @@
 - Menus and forms for building, trains and money; lines and stations are built by clicking the map, and
   quoted prices are confirmed with a button.
 - Separate windows for rivals, ideas, trains, money and engines.
+- Trains can carry mixed loads, and their wagons can be changed (`couple`, or the Wagons button). Passengers
+  pay less on a mixed train; fast passenger and mail journeys pay more. Older saved games no longer load.
 - Towns want goods according to their size, and hovering shows what each wants a day and what it and the
   works beside it can supply. Older saved games no longer load.
 - A sign for each kind of goods, shown beside the works that makes it, with a key; resting the mouse on a

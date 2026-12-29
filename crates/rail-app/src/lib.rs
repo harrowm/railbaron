@@ -66,6 +66,8 @@ BUILD     service <from> <to> <goods> [wagons]   quote a line, stations and a tr
           track <x> <y> <x> <y> [rail]           one straight piece, tunnelling if need be
 TRAINS    buy <station> <engine#> <wagons> <goods>     orders <train#> <station> <station>.. [full]
           sell <train#>    fit <train#> <upgrade#>
+          couple <train#> <load>                 change its wagons
+          A load is goods, or a list with wagon numbers: passengers:3,mail:1
 MONEY     borrow <amount>  repay <amount>  tariff <percent>
 TIME      day | week | month | year | run <days> | watch <days>
 CLOCK     pause            resume           (above the Level level it runs while you think)
@@ -452,6 +454,12 @@ impl App {
                     return Err("buy <station> <engine#> <wagons> <goods>".into());
                 };
                 self.buy(station, number(1)?, number(2)?, goods)?
+            }
+            "couple" => {
+                let [_, load] = args else {
+                    return Err("couple <train#> <goods:n,goods:n...>".into());
+                };
+                self.couple(number(0)?, load)?
             }
             "orders" => self.orders(number(0)?, args.get(1..).unwrap_or(&[]))?,
             "sell" => {

@@ -1,6 +1,6 @@
 //! The small forms and questions which appear over the map.
 
-use crate::tools::{Tool, quoted};
+use crate::tools::{Tool, load_list, load_words, quoted};
 use crate::{Window, saved_games};
 use eframe::egui;
 
@@ -19,10 +19,15 @@ pub enum Dialog {
         from: String,
         /// Where it goes.
         to: String,
-        /// What it carries.
-        goods: String,
-        /// How many wagons.
-        wagons: u32,
+        /// What it carries, and the wagons for each.
+        load: Vec<(String, u32)>,
+    },
+    /// Changing the wagons of a train.
+    Wagons {
+        /// The train.
+        train: u32,
+        /// What it is to carry, and the wagons for each.
+        load: Vec<(String, u32)>,
     },
     /// Borrowing, repaying and rates.
     Money {
@@ -80,6 +85,7 @@ impl Dialog {
             Self::Notice(_) => "Not done",
             Self::Sure(_) => "Are you sure?",
             Self::Service { .. } => "New service",
+            Self::Wagons { .. } => "Wagons",
             Self::Money { .. } => "Money",
             Self::NewGame { .. } => "New game",
             Self::Load { .. } => "Load a game",
@@ -100,6 +106,35 @@ enum Then {
     Start(&'static str, &'static str, u64),
 }
 
+/// Rows of goods and wagon numbers, with buttons to add and take away kinds.
+fn edit_load(ui: &mut egui::Ui, load: &mut Vec<(String, u32)>, kinds: &[String]) {
+    let mut gone = None;
+    let several = load.len() > 1;
+    for (i, (goods, wagons)) in load.iter_mut().enumerate() {
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt(("goods", i))
+                .selected_text(goods.as_str())
+                .show_ui(ui, |ui| {
+                    for name in kinds {
+                        ui.selectable_value(goods, name.clone(), name);
+                    }
+                });
+            crate::icons::show(ui, goods);
+            ui.add(egui::Slider::new(wagons, 1..=12).text("wagons"));
+            if several && ui.button("Remove").clicked() {
+                gone = Some(i);
+            }
+        });
+    }
+    if let Some(i) = gone {
+        load.remove(i);
+    }
+    if ui.button("Add another kind of wagon").clicked() {
+        load.push(("Mail".into(), 1));
+    }
+    ui.label("Passengers pay a quarter less on a train with goods wagons.");
+}
+
 fn choose(ui: &mut egui::Ui, label: &str, value: &mut String, among: &[String]) {
     egui::ComboBox::from_label(label)
         .selected_text(value.as_str())
@@ -117,9 +152,21 @@ impl Window {
         self.dialog = Some(Dialog::Service {
             from: from.unwrap_or_default(),
             to: String::new(),
-            goods: "Passengers".into(),
-            wagons: 4,
+            load: vec![("Passengers".into(), 4)],
         });
+    }
+
+    /// The form for changing what a train is made up of.
+    pub fn open_wagons(&mut self, train: u32) {
+        let load = self
+            .session
+            .app
+            .train_load(train)
+            .into_iter()
+            .map(|(goods, n)| (goods.to_string(), n))
+            .collect();
+        self.building = None;
+        self.dialog = Some(Dialog::Wagons { train, load });
     }
 
     /// Puts the form away, dropping any price quoted.
@@ -129,6 +176,15 @@ impl Window {
             self.session.say("Not built.");
         }
         self.dialog = None;
+    }
+
+    fn kinds(&self) -> Vec<String> {
+        self.session
+            .app
+            .goods_names()
+            .iter()
+            .map(|g| (*g).to_string())
+            .collect()
     }
 
     fn form(&mut self, ui: &mut egui::Ui, dialog: &mut Dialog) -> Then {
@@ -163,24 +219,12 @@ impl Window {
                     }
                 });
             }
-            Dialog::Service {
-                from,
-                to,
-                goods,
-                wagons,
-            } => {
+            Dialog::Service { from, to, load } => {
                 let places = self.session.app.place_names();
-                let kinds: Vec<String> = self
-                    .session
-                    .app
-                    .goods_names()
-                    .iter()
-                    .map(|g| (*g).to_string())
-                    .collect();
+                let kinds = self.kinds();
                 choose(ui, "from", from, &places);
                 choose(ui, "to", to, &places);
-                choose(ui, "carrying", goods, &kinds);
-                ui.add(egui::Slider::new(wagons, 1..=12).text("wagons"));
+                edit_load(ui, load, &kinds);
                 ui.horizontal(|ui| {
                     let ready = !from.is_empty() && !to.is_empty() && from != to;
                     if ui
@@ -188,17 +232,27 @@ impl Window {
                         .clicked()
                     {
                         then = Then::Run(format!(
-                            "service {} {} {} {wagons}",
+                            "service {} {} {}",
                             quoted(from),
                             quoted(to),
-                            quoted(goods)
+                            load_words(load)
                         ));
                     }
                     if ui.button("Click the places on the map").clicked() {
-                        then = Then::Pick(Tool::Service {
-                            goods: goods.clone(),
-                            wagons: *wagons,
-                        });
+                        then = Then::Pick(Tool::Service { load: load.clone() });
+                    }
+                    if ui.button("Cancel").clicked() {
+                        then = Then::Close;
+                    }
+                });
+            }
+            Dialog::Wagons { train, load } => {
+                let kinds = self.kinds();
+                ui.label(format!("Train {train}"));
+                edit_load(ui, load, &kinds);
+                ui.horizontal(|ui| {
+                    if ui.button("Couple up").clicked() {
+                        then = Then::Run(format!("couple {train} {}", load_list(load)));
                     }
                     if ui.button("Cancel").clicked() {
                         then = Then::Close;

@@ -144,32 +144,31 @@ impl App {
         let consist = match train {
             None => None,
             Some((goods, wagons)) => {
-                let res = self.goods(goods)?;
-                let def = self
-                    .game
-                    .defs()
-                    .resources
-                    .get(usize::from(res))
-                    .ok_or("unknown goods")?;
                 let loco = self
                     .suggested_loco(tier)
                     .ok_or("no engine is within your means")?;
+                let consist = self.consist(goods, wagons.unwrap_or(4))?;
                 let engine = self
                     .game
                     .defs()
                     .locos
                     .get(usize::from(loco))
                     .ok_or("no engine")?;
-                let most = i64::from(engine.max_wagons);
-                let n = wagons.unwrap_or(4).clamp(1, most.max(1));
-                let consist = vec![def.wagon; usize::try_from(n).unwrap_or(1)];
+                let most = usize::from(engine.max_wagons.max(1));
+                if consist.len() > most {
+                    return Err(format!("the {} takes at most {most} wagons", engine.name));
+                }
                 let price = self.game.train_price(loco, &consist);
                 let _ = write!(
                     out,
-                    ", {} with {n} wagons {}",
+                    ", {} with {} {}",
                     engine.name,
+                    self.describe(&consist),
                     self.money(price)
                 );
+                if mixes(&consist) {
+                    out.push_str(" (passengers pay a quarter less with goods wagons on)");
+                }
                 cost += price;
                 Some((loco, consist))
             }
@@ -314,6 +313,83 @@ impl App {
         )
     }
 
+    /// The wagons for a load written as `goods` or `goods:n,goods:n`. A lone kind without a
+    /// number gets `default` wagons; in a list each gets two.
+    fn consist(&self, load: &str, default: i64) -> Result<Vec<WagonClass>, String> {
+        let parts: Vec<&str> = load.split(',').filter(|p| !p.trim().is_empty()).collect();
+        let mut wagons = Vec::new();
+        for part in &parts {
+            let (goods, count) = match part.split_once(':') {
+                Some((goods, n)) => (
+                    goods,
+                    n.trim()
+                        .parse::<i64>()
+                        .map_err(|_| format!("`{part}` needs a number of wagons"))?,
+                ),
+                None => (*part, if parts.len() == 1 { default } else { 2 }),
+            };
+            let res = self.goods(goods.trim())?;
+            let class = self
+                .game
+                .defs()
+                .resources
+                .get(usize::from(res))
+                .ok_or("unknown goods")?
+                .wagon;
+            let count = usize::try_from(count.clamp(1, 60)).unwrap_or(1);
+            wagons.extend(std::iter::repeat_n(class, count));
+        }
+        if wagons.is_empty() {
+            return Err("say what the train is to carry".into());
+        }
+        Ok(wagons)
+    }
+
+    /// Wagons counted by kind: "3 x Coach, 1 x Mail van".
+    pub(crate) fn describe(&self, wagons: &[WagonClass]) -> String {
+        let mut counts: Vec<(WagonClass, usize)> = Vec::new();
+        for &class in wagons {
+            match counts.iter_mut().find(|c| c.0 == class) {
+                Some(c) => c.1 += 1,
+                None => counts.push((class, 1)),
+            }
+        }
+        let parts: Vec<String> = counts
+            .iter()
+            .map(|&(class, n)| {
+                let name = self
+                    .game
+                    .defs()
+                    .wagons
+                    .get(class.index())
+                    .map_or("wagon", |w| w.name);
+                format!("{n} x {name}")
+            })
+            .collect();
+        parts.join(", ")
+    }
+
+    /// Changes what one of the player's trains is made up of.
+    pub(crate) fn couple(&mut self, train: i64, load: &str) -> Result<String, String> {
+        let train: u32 = crate::small(train)?;
+        let wagons = self.consist(load, 4)?;
+        let before = self.game.world().companies.first().map_or(0, |c| c.cash);
+        let what = self.describe(&wagons);
+        let note = if mixes(&wagons) {
+            " Passengers pay a quarter less with goods wagons on."
+        } else {
+            ""
+        };
+        self.send(Command::Reform { train, wagons }, "")?;
+        let after = self.game.world().companies.first().map_or(0, |c| c.cash);
+        let money = if after > before {
+            format!("returning {}", self.money(after - before))
+        } else {
+            format!("for {}", self.money(before - after))
+        };
+        Ok(format!("Train {train} is now {what}, {money}.{note}"))
+    }
+
     pub(crate) fn buy(
         &mut self,
         station: &str,
@@ -322,22 +398,14 @@ impl App {
         goods: &str,
     ) -> Result<String, String> {
         let station = self.station(station)?;
-        let res = self.goods(goods)?;
-        let wagon = self
-            .game
-            .defs()
-            .resources
-            .get(usize::from(res))
-            .ok_or("unknown goods")?
-            .wagon;
+        let wagons = self.consist(goods, count)?;
         let loco = crate::small(loco)?;
-        let count = usize::try_from(count.clamp(0, 200)).unwrap_or(0);
         let train = self.game.world().next_train;
         self.send(
             Command::BuyTrain {
                 station,
                 loco,
-                wagons: vec![wagon; count],
+                wagons,
             },
             "",
         )?;
@@ -566,4 +634,13 @@ impl App {
             self.money(e.cost)
         ))
     }
+}
+
+/// True if a train carries passengers and goods together.
+fn mixes(wagons: &[WagonClass]) -> bool {
+    let coaches = wagons.contains(&WagonClass::Passenger);
+    coaches
+        && wagons
+            .iter()
+            .any(|w| !matches!(w, WagonClass::Passenger | WagonClass::MailVan))
 }

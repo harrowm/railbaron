@@ -143,6 +143,53 @@ impl Game {
         Ok(())
     }
 
+    /// Couples and uncouples wagons. New ones are paid for; ones taken off are sold for half,
+    /// and anything left in them is lost.
+    pub(crate) fn cmd_reform(
+        &mut self,
+        c: CompanyId,
+        id: TrainId,
+        wanted: &[WagonClass],
+    ) -> Result<(), Reject> {
+        let t = self.own_train(c, id)?;
+        let most = self
+            .defs
+            .locos
+            .get(usize::from(t.loco))
+            .map_or(0, |l| usize::from(l.max_wagons));
+        if wanted.is_empty() || wanted.len() > most {
+            return Err(Reject::BadConsist);
+        }
+        let price = |w: WagonClass| self.defs.wagons.get(w.index()).map_or(0, |d| d.cost);
+        let mut spare = t.wagons.clone();
+        let mut bill: Money = 0;
+        let made_up: Vec<Wagon> = wanted
+            .iter()
+            .map(|&class| match spare.iter().position(|w| w.class == class) {
+                Some(i) => spare.remove(i),
+                None => {
+                    bill = bill.saturating_add(price(class));
+                    Wagon {
+                        class,
+                        cargo: Vec::new(),
+                    }
+                }
+            })
+            .collect();
+        let back = spare
+            .iter()
+            .fold(0, |sum: Money, w| sum.saturating_add(price(w.class) / 2));
+        if back > bill {
+            self.earn(c, back - bill);
+        } else {
+            self.spend(c, bill - back)?;
+        }
+        if let Some(t) = self.w.trains.get_mut(&id) {
+            t.wagons = made_up;
+        }
+        Ok(())
+    }
+
     fn own_train(&self, c: CompanyId, id: TrainId) -> Result<&Train, Reject> {
         let t = self.w.trains.get(&id).ok_or(Reject::NoSuchThing)?;
         if t.owner != c {

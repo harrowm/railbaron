@@ -76,3 +76,8 @@ Each decision made while building, with the reason. Newest last.
   and workshop materials only above a population. A town's appetite, the units it takes before the price
   reaches its floor, is population / 250 times the good's share. Thresholds are low enough for American
   towns of 1830. Rivals plan with the same figures. Save version 8.
+- D29: Trains may mix wagon kinds and be remade (`couple`, core `Reform`): kept wagons keep their loads, new
+  ones are bought, removed ones refund half. Passengers on a train with goods wagons pay 75% (mail vans do
+  not count as goods). Passengers and mail pay 70% to 140% by journey speed: straight-line distance over
+  time aboard, against a usual 20 km/h in 1830 rising to 80 km/h in 1960. Every wagon adds tare and load to
+  the train's weight. Save version 9.

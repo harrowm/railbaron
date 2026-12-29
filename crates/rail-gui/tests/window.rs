@@ -198,8 +198,7 @@ fn each_tool_ends_as_the_command_that_would_be_typed() {
         command("station London halt")
     );
     let service = Tool::Service {
-        goods: "Iron ore".into(),
-        wagons: 3,
+        load: vec![("Iron ore".into(), 3)],
     };
     let manchester = town(&w, "Manchester").0;
     assert_eq!(
@@ -348,5 +347,28 @@ fn a_refused_command_typed_in_the_window_pops_up_and_stays() {
         matches!(w.dialog, Some(Dialog::Notice(_))),
         "{:?}",
         w.dialog
+    );
+}
+
+#[test]
+fn the_wagon_form_changes_a_train() {
+    let (ctx, mut w) = window();
+    w.run("service London Birmingham passengers 4");
+    w.run("yes");
+    w.open_wagons(1);
+    assert!(
+        matches!(&w.dialog, Some(Dialog::Wagons { train: 1, load }) if load == &[("Passengers".into(), 4)])
+    );
+    frame(&ctx, &mut w, vec![]);
+    w.open_service(None);
+    frame(&ctx, &mut w, vec![]);
+    let mixed = [("Passengers".to_string(), 3), ("Mail".to_string(), 1)];
+    assert_eq!(rail_gui::tools::load_words(&mixed), "Passengers:3,Mail:1");
+    w.dialog = None;
+    w.run(&format!("couple 1 {}", rail_gui::tools::load_list(&mixed)));
+    assert!(w.dialog.is_none(), "{:?}", w.dialog);
+    assert_eq!(
+        w.session.app.train_load(1),
+        [("Passengers", 3), ("Mail", 1)]
     );
 }

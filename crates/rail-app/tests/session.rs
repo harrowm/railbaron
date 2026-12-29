@@ -277,3 +277,34 @@ fn a_dear_tariff_is_warned_of() {
 fn an_unknown_scenario_is_refused() {
     assert!(App::new("mars", 1, false).is_none());
 }
+
+#[test]
+fn trains_can_be_mixed_and_remade() {
+    let mut app = App::new("england@level", 1, false).unwrap();
+    let quote = ask(&mut app, "service London Birmingham passengers:3,mail:1");
+    assert!(quote.contains("3 x") && quote.contains("1 x"), "{quote}");
+    assert!(
+        !quote.contains("quarter less"),
+        "mail vans do not count: {quote}"
+    );
+    ask(&mut app, "yes");
+    assert_eq!(app.train_load(1), [("Passengers", 3), ("Mail", 1)]);
+    let cash = app.game().world().companies[0].cash;
+    let mixed = ask(&mut app, "couple 1 passengers:2,coal:2");
+    assert!(mixed.contains("quarter less"), "{mixed}");
+    assert_ne!(app.game().world().companies[0].cash, cash);
+    assert_eq!(app.game().world().trains[&1].wagons.len(), 4);
+    assert!(app.about_train(1).contains("2 x"));
+    assert!(ask(&mut app, "couple 1 passengers:40").contains("Refused"));
+    assert!(ask(&mut app, "couple 1 cheese:1").contains("cheese"));
+    assert!(ask(&mut app, "couple 9 coal:1").contains("Refused"));
+    let month = ask(&mut app, "month");
+    assert!(month.contains("Passengers"), "{month}");
+    // The new make-up is in the save, and replays.
+    let dir = std::env::temp_dir().join("railbaron-mixed.sav");
+    ask(&mut app, &format!("save {}", dir.display()));
+    let hash = app.game().state_hash();
+    let mut again = App::new("england@level", 1, false).unwrap();
+    assert!(ask(&mut again, &format!("load {}", dir.display())).contains("Loaded"));
+    assert_eq!(again.game().state_hash(), hash);
+}

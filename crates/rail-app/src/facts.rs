@@ -52,6 +52,37 @@ impl App {
             .collect()
     }
 
+    /// What a train is made up of, as goods it could carry and how many wagons of each.
+    #[must_use]
+    pub fn train_load(&self, id: u32) -> Vec<(&'static str, u32)> {
+        let Some(t) = self.game.world().trains.get(&id) else {
+            return Vec::new();
+        };
+        let names = self.goods_names();
+        let defs = self.game.defs();
+        let mut load: Vec<(rail_core::defs::WagonClass, &'static str, u32)> = Vec::new();
+        for w in &t.wagons {
+            if let Some(entry) = load.iter_mut().find(|e| e.0 == w.class) {
+                entry.2 += 1;
+                continue;
+            }
+            // What is aboard, if anything, else the first goods that wagon can take.
+            let aboard = w
+                .cargo
+                .first()
+                .and_then(|b| defs.resources.get(usize::from(b.res)))
+                .map(|r| r.name);
+            let name = aboard.or_else(|| {
+                defs.resources
+                    .iter()
+                    .find(|r| r.wagon == w.class && names.contains(&r.name))
+                    .map(|r| r.name)
+            });
+            load.push((w.class, name.unwrap_or("Coal"), 1));
+        }
+        load.into_iter().map(|(_, name, n)| (name, n)).collect()
+    }
+
     /// The last list of ideas: the number to ask for, what it is, what it is worth, and whether
     /// it has been done.
     #[must_use]
@@ -144,8 +175,8 @@ impl App {
             .map_or("?", |l| l.name);
         let load: u32 = t.wagons.iter().map(rail_core::world::Wagon::units).sum();
         let mut out = format!(
-            "Train {id}, {owner}\n{engine}, {} wagons, {load} aboard\nearned {}\n{}",
-            t.wagons.len(),
+            "Train {id}, {owner}\n{engine}, {load} aboard\n{}\nearned {}\n{}",
+            self.describe(&t.wagons.iter().map(|w| w.class).collect::<Vec<_>>()),
             self.money(t.earned),
             doing(t.state, t.v_mms),
         );

@@ -156,6 +156,13 @@ pub enum Command {
         /// The upgrade.
         upgrade: UpgradeId,
     },
+    /// Change what a train is made up of. Wagons of a kind it already has stay, with their loads.
+    Reform {
+        /// The train.
+        train: TrainId,
+        /// Wagons, in order.
+        wagons: Vec<WagonClass>,
+    },
     /// Sell a train for half its price.
     SellTrain {
         /// The train.
@@ -446,6 +453,8 @@ pub struct Batch {
     pub origin: StationId,
     /// Tick it was produced.
     pub born: u64,
+    /// Tick it was put aboard a train; of no meaning while it waits.
+    pub boarded: u64,
 }
 
 /// A station.
@@ -1107,6 +1116,7 @@ mod tests {
         });
         let empty = g.state_hash();
         let batch = Batch {
+            boarded: 0,
             res: 0,
             units: 3,
             origin: 0,

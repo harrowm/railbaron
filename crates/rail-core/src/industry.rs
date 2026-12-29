@@ -237,6 +237,8 @@ impl Game {
         company: CompanyId,
         station: StationId,
         batch: Batch,
+        // What the train it came on does to the fare.
+        fare_bp: i64,
     ) -> (u32, Money) {
         let units = batch
             .units
@@ -325,7 +327,10 @@ impl Game {
             .companies
             .get(company as usize)
             .map_or(BP, |c| c.handicap.income_bp);
-        let paid = mul_bp(pricing::payout(units, base_price, factors), terms);
+        let paid = mul_bp(
+            mul_bp(pricing::payout(units, base_price, factors), terms),
+            fare_bp,
+        );
         self.earn(company, paid);
         self.events.push(Event::Delivered {
             company,
