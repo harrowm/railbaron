@@ -1,0 +1,194 @@
+//! The whole window, drawn without a screen and driven by a mouse which is not there.
+
+// Test helpers may unwrap; clippy only exempts `#[test]` bodies by itself.
+#![allow(clippy::unwrap_used)]
+
+use eframe::egui::{self, Event, PointerButton, Pos2, pos2};
+use rail_gui::tools::{Building, Step, Tool};
+use rail_gui::view::{self, Thing};
+use rail_gui::{Dialog, Session, Window};
+
+fn window() -> (egui::Context, Window) {
+    let session = Session::new("england", "level", 1).unwrap();
+    (egui::Context::default(), Window::new(session))
+}
+
+fn frame(ctx: &egui::Context, window: &mut Window, events: Vec<Event>) {
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            Pos2::ZERO,
+            egui::vec2(1280.0, 820.0),
+        )),
+        events,
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| window.draw(ui));
+    // Nothing is painted, so say the textures were taken.
+    output.textures_delta.clear();
+}
+
+fn town(window: &Window, name: &str) -> (usize, (f32, f32)) {
+    let cities = &window.session.app.game().world().cities;
+    let i = cities.iter().position(|c| c.name == name).unwrap();
+    (i, view::middle_of(cities[i].tx, cities[i].ty))
+}
+
+#[test]
+fn every_form_draws_and_the_clock_of_a_new_game_starts() {
+    let (ctx, mut w) = window();
+    frame(&ctx, &mut w, vec![]);
+    w.open_service(Some("London".into()));
+    frame(&ctx, &mut w, vec![]);
+    for dialog in [
+        Dialog::Sure("sell 1".into()),
+        Dialog::Save("x.sav".into()),
+        Dialog::Load {
+            file: String::new(),
+            found: vec!["a.sav".into()],
+        },
+        Dialog::Money {
+            amount: 100,
+            tariff: 100,
+        },
+        Dialog::NewGame {
+            country: "usa",
+            level: "steep",
+            seed: 2,
+        },
+    ] {
+        w.dialog = Some(dialog);
+        frame(&ctx, &mut w, vec![]);
+        assert!(w.dialog.is_some());
+    }
+    assert!(w.session.new_game("usa", "steep", 2));
+    frame(&ctx, &mut w, vec![]);
+    assert!(!w.session.new_game("mars", "steep", 2));
+    assert_eq!(w.session.games, 1);
+}
+
+#[test]
+fn a_quoted_price_asks_and_escape_declines() {
+    let (ctx, mut w) = window();
+    w.run("service London Birmingham passengers 4");
+    assert!(matches!(w.dialog, Some(Dialog::Quote(_))));
+    frame(&ctx, &mut w, vec![]);
+    let escape = Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame(&ctx, &mut w, vec![escape]);
+    assert!(w.dialog.is_none() && !w.session.app.awaiting());
+    assert!(w.session.app.game().world().trains.is_empty());
+}
+
+#[test]
+fn clicking_two_towns_with_the_line_tool_quotes_a_line() {
+    let (ctx, mut w) = window();
+    frame(&ctx, &mut w, vec![]);
+    let spot = |w: &Window, name: &str| {
+        let (x, y) = w.screen_of(town(w, name).1);
+        pos2(x, y)
+    };
+    w.take_up(Tool::Line);
+    // The tool's prompt takes a row, which moves the map down.
+    frame(&ctx, &mut w, vec![]);
+    frame(&ctx, &mut w, vec![]);
+    // Both towns are in the opening view.
+    for name in ["Manchester", "Liverpool"] {
+        let at = spot(&w, name);
+        let button = |pressed| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&ctx, &mut w, vec![Event::PointerMoved(at)]);
+        frame(&ctx, &mut w, vec![button(true)]);
+        frame(&ctx, &mut w, vec![button(false)]);
+    }
+    assert!(w.building.is_none(), "{:?}", w.session.history);
+    assert_eq!(w.session.history, ["line Manchester Liverpool"]);
+    assert!(matches!(w.dialog, Some(Dialog::Quote(_))));
+    w.run("yes");
+    assert!(
+        w.session
+            .app
+            .game()
+            .world()
+            .stations
+            .iter()
+            .any(|s| s.owner == 0)
+    );
+}
+
+#[test]
+fn each_tool_ends_as_the_command_that_would_be_typed() {
+    let (_, mut w) = window();
+    w.session.command("service London Birmingham passengers 4");
+    w.session.command("yes");
+    let game = w.session.app.game();
+    let london = town(&w, "London").0;
+    let mine = Some(Thing::Station(0));
+    let other = Some(Thing::Station(1));
+    let run = |tool: Tool, clicks: &[Option<Thing>]| {
+        let mut building = Building::new(tool);
+        assert!(building.prompt().contains("Click"));
+        let mut last = Step::More;
+        for &thing in clicks {
+            last = building.click(game, thing, (3.5, 4.5));
+        }
+        last
+    };
+    let command = |text: &str| Step::Run(text.to_string());
+    let two = [mine, other];
+    assert_eq!(run(Tool::Signal, &[None]), command("signal 3 4"));
+    assert_eq!(run(Tool::Siding, &[None]), command("siding 3 4"));
+    assert_eq!(run(Tool::Enlarge, &[mine]), command("enlarge s0"));
+    assert_eq!(run(Tool::Double, &two), command("double s0 s1"));
+    assert_eq!(run(Tool::OneWay, &two), command("oneway s0 s1"));
+    assert_eq!(
+        run(
+            Tool::Relay {
+                rail: "steel".into()
+            },
+            &two
+        ),
+        command("relay steel s0 s1")
+    );
+    assert_eq!(
+        run(Tool::DemolishLine, &two),
+        command("demolish line s0 s1")
+    );
+    assert_eq!(
+        run(Tool::DemolishStation, &[mine]),
+        command("demolish station s0")
+    );
+    assert_eq!(
+        run(
+            Tool::Station {
+                size: "halt".into()
+            },
+            &[Some(Thing::City(london))]
+        ),
+        command("station London halt")
+    );
+    let service = Tool::Service {
+        goods: "Iron ore".into(),
+        wagons: 3,
+    };
+    let manchester = town(&w, "Manchester").0;
+    assert_eq!(
+        run(
+            service,
+            &[Some(Thing::City(manchester)), Some(Thing::City(london))]
+        ),
+        command("service Manchester London \"Iron ore\" 3")
+    );
+    assert!(matches!(run(Tool::Enlarge, &[None]), Step::Wrong(_)));
+    assert!(matches!(run(Tool::Line, &[None]), Step::Wrong(_)));
+    assert!(matches!(run(Tool::Line, &[mine, mine]), Step::Wrong(_)));
+    assert!(Tool::DemolishLine.destroys() && !Tool::Line.destroys());
+}

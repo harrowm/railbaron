@@ -27,6 +27,17 @@ fn commands_and_replies_appear_on_the_text_screen() {
 }
 
 #[test]
+fn building_does_not_print_the_text_map() {
+    let mut s = session("level");
+    s.command("service London Birmingham passengers 4");
+    let built = s.command("yes");
+    assert!(
+        built.contains("in service") && !built.contains("@ town"),
+        "{built}"
+    );
+}
+
+#[test]
 fn the_clock_runs_on_rising_and_stops_when_left_alone() {
     let mut s = session("rising");
     let start = s.app.game().world().tick;

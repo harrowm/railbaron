@@ -1,11 +1,7 @@
 //! The windowed game. All decisions are in the library; this file draws and reads the mouse and
 //! keyboard.
 
-mod map;
-mod shot;
-mod window;
-
-use rail_gui::Session;
+use rail_gui::{Session, Window};
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: railbaron-gui [--scenario england|usa] [--level level|rising|steep|summit] [--seed N] [--no-log]";
@@ -46,20 +42,6 @@ fn options() -> Option<Options> {
     Some(o)
 }
 
-fn start_log(session: &mut Session, o: &Options) {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let path = std::path::PathBuf::from(format!(
-        "logs/{now}-{}-{}-{}.sav",
-        o.scenario, o.level, o.seed
-    ));
-    match std::fs::create_dir_all("logs").and_then(|()| session.app.keep_journal(path.clone())) {
-        Ok(()) => session.say(&format!("This game is logged to {}", path.display())),
-        Err(e) => session.say(&format!("This game is not being logged: {e}")),
-    }
-}
-
 fn main() -> ExitCode {
     let Some(o) = options() else {
         eprintln!("{USAGE}");
@@ -70,7 +52,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     if o.log && o.shot.is_none() {
-        start_log(&mut session, &o);
+        session.start_log(&o.scenario, &o.level, o.seed);
     }
     for line in o.run.split(';') {
         session.command(line);
@@ -81,12 +63,14 @@ fn main() -> ExitCode {
             .with_inner_size([1280.0, 820.0]),
         ..Default::default()
     };
-    let shot = o.shot;
-    match eframe::run_native(
-        "railbaron",
-        native,
-        Box::new(move |_| Ok(Box::new(window::Window::new(session, shot)))),
-    ) {
+    let mut window = Window::new(session);
+    window.shot = o.shot;
+    // A quoted price left by `--run` is asked about, as it would be from a menu.
+    if window.session.app.awaiting() {
+        let quote = window.session.reply.clone();
+        window.dialog = Some(rail_gui::Dialog::Quote(quote));
+    }
+    match eframe::run_native("railbaron", native, Box::new(move |_| Ok(Box::new(window)))) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("the window could not be opened: {e}");

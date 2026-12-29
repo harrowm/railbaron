@@ -1,42 +1,102 @@
 //! The main window: a menu bar, the status of the railway, the map with a panel about whatever is
 //! selected on it, the text screen and the command line.
 
+use crate::Session;
+use crate::dialogs::Dialog;
 use crate::map::Map;
+use crate::tools::{Building, ME, Step, Tool, quoted};
+use crate::view::{Thing, name_of};
 use eframe::egui;
-use rail_gui::Session;
-use rail_gui::view::{Thing, name_of};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The open window.
 pub struct Window {
-    session: Session,
-    map: Map,
-    selected: Option<Thing>,
+    /// The game being played.
+    pub session: Session,
+    pub(crate) map: Map,
+    pub(crate) selected: Option<Thing>,
+    /// The tool in use, if the next clicks on the map are for building.
+    pub building: Option<Building>,
+    /// The question or form in front of the player.
+    pub dialog: Option<Dialog>,
+    /// The last thing a tool had to say.
+    pub(crate) note: &'static str,
+    /// Which of the session's games the map was drawn for.
+    seen_game: u32,
     input: String,
     /// Place in the command history while the arrow keys walk it.
     recall: Option<usize>,
     last_frame: Instant,
     running: bool,
-    shot: Option<PathBuf>,
+    /// Write a picture of the window here and close.
+    pub shot: Option<PathBuf>,
     frames: u32,
     picture: Arc<Mutex<Option<Arc<egui::ColorImage>>>>,
 }
 
 impl Window {
-    pub fn new(session: Session, shot: Option<PathBuf>) -> Self {
+    /// A window on a game.
+    #[must_use]
+    pub fn new(session: Session) -> Self {
         Self {
             map: Map::new(session.app.game()),
             selected: None,
+            building: None,
+            dialog: None,
+            note: "",
+            seen_game: session.games,
             session,
             input: String::new(),
             recall: None,
             last_frame: Instant::now(),
             running: true,
-            shot,
+            shot: None,
             frames: 0,
             picture: Arc::default(),
+        }
+    }
+
+    /// Where a map position was last drawn on the screen.
+    #[must_use]
+    pub fn screen_of(&self, at: (f32, f32)) -> (f32, f32) {
+        let mid = self.map.rect.center();
+        self.map.view.to_screen((mid.x, mid.y), at)
+    }
+
+    /// Carries out a command chosen with the mouse, and asks `yes` or no if it quoted a price.
+    pub fn run(&mut self, command: &str) {
+        let reply = self.session.command(command);
+        if self.session.app.awaiting() {
+            self.dialog = Some(Dialog::Quote(reply));
+        }
+    }
+
+    /// Takes up a tool: the next clicks on the map are for it.
+    pub fn take_up(&mut self, tool: Tool) {
+        self.building = Some(Building::new(tool));
+        self.note = "";
+    }
+
+    fn pointed(&mut self, thing: Option<Thing>, at: (f32, f32)) {
+        self.session.touched();
+        let Some(building) = &mut self.building else {
+            self.selected = thing;
+            return;
+        };
+        match building.click(self.session.app.game(), thing, at) {
+            Step::More => self.note = "",
+            Step::Wrong(why) => self.note = why,
+            Step::Run(command) => {
+                let destroys = building.tool.destroys();
+                self.building = None;
+                if destroys {
+                    self.dialog = Some(Dialog::Sure(command));
+                } else {
+                    self.run(&command);
+                }
+            }
         }
     }
 
@@ -48,24 +108,20 @@ impl Window {
         if ctx.input(|i| !i.events.is_empty()) {
             self.session.touched();
         }
-        self.running = self.session.frame(elapsed);
+        // The clock waits while a quoted price is being considered.
+        if !matches!(self.dialog, Some(Dialog::Quote(_) | Dialog::Sure(_))) {
+            self.running = self.session.frame(elapsed);
+        }
+        if self.seen_game != self.session.games {
+            self.seen_game = self.session.games;
+            self.map.reset(self.session.app.game());
+            self.selected = None;
+            self.building = None;
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && self.building.take().is_none() {
+            self.close_dialog();
+        }
         ctx.request_repaint_after(Duration::from_millis(100));
-    }
-
-    fn menu_bar(&mut self, ui: &mut egui::Ui) {
-        egui::MenuBar::new().ui(ui, |ui| {
-            ui.menu_button("Game", |ui| {
-                if ui.button("Quit").clicked() {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                }
-            });
-            ui.menu_button("Help", |ui| {
-                if ui.button("Commands").clicked() {
-                    self.session.command("help");
-                    ui.close();
-                }
-            });
-        });
     }
 
     fn status_bar(&mut self, ui: &mut egui::Ui) {
@@ -75,8 +131,8 @@ impl Window {
             ui.separator();
             let label = if self.running { "Pause" } else { "Resume" };
             if ui.button(label).clicked() {
-                self.session
-                    .command(if self.running { "pause" } else { "resume" });
+                let command = if self.running { "pause" } else { "resume" };
+                self.session.command(command);
             }
             for (label, command) in [("+Day", "day"), ("+Week", "week"), ("+Month", "month")] {
                 if ui.button(label).clicked() {
@@ -84,6 +140,19 @@ impl Window {
                 }
             }
         });
+        if let Some(prompt) = self.building.as_ref().map(Building::prompt) {
+            ui.horizontal(|ui| {
+                let prompt = format!("{prompt} {}", self.note);
+                ui.label(
+                    egui::RichText::new(prompt)
+                        .strong()
+                        .color(egui::Color32::from_rgb(255, 200, 0)),
+                );
+                if ui.button("Cancel").clicked() {
+                    self.building = None;
+                }
+            });
+        }
     }
 
     fn command_line(&mut self, ui: &mut egui::Ui) {
@@ -103,11 +172,7 @@ impl Window {
             });
             if field.lost_focus() && enter {
                 let line = std::mem::take(&mut self.input);
-                self.session.command(&line);
-                if line.trim_start().starts_with("load ") {
-                    self.map.reset(self.session.app.game());
-                    self.selected = None;
-                }
+                self.run(&line);
                 self.recall = None;
                 field.request_focus();
             }
@@ -123,10 +188,56 @@ impl Window {
                 self.input = self.session.history.get(at).cloned().unwrap_or_default();
             }
             // The command line takes the keyboard when nothing else has it.
-            if ui.memory(|m| m.focused().is_none()) {
+            if self.dialog.is_none() && ui.memory(|m| m.focused().is_none()) {
                 field.request_focus();
             }
         });
+    }
+
+    /// What can be done with the selected thing.
+    fn actions(&mut self, ui: &mut egui::Ui, thing: Thing) {
+        let game = self.session.app.game();
+        let w = game.world();
+        match thing {
+            Thing::City(_) | Thing::Industry(_) => {
+                let name = name_of(game, thing);
+                if ui.button("Start a service from here...").clicked() {
+                    self.open_service(Some(name.clone()));
+                }
+                if ui.button("Build a station here").clicked() {
+                    self.run(&format!("station {} depot", quoted(&name)));
+                }
+            }
+            Thing::Station(id) => {
+                let mine = w.stations.get(id as usize).is_some_and(|s| s.owner == ME);
+                if !mine {
+                    return;
+                }
+                let name = name_of(game, thing);
+                if ui.button("Start a service from here...").clicked() {
+                    self.open_service(Some(name));
+                }
+                if ui.button("Enlarge").clicked() {
+                    self.run(&format!("enlarge s{id}"));
+                }
+                if ui.button("Demolish...").clicked() {
+                    self.dialog = Some(Dialog::Sure(format!("demolish station s{id}")));
+                }
+            }
+            Thing::Train(id) => {
+                if !w.trains.get(&id).is_some_and(|t| t.owner == ME) {
+                    return;
+                }
+                if ui.button("Sell...").clicked() {
+                    self.dialog = Some(Dialog::Sure(format!("sell {id}")));
+                }
+                for (number, name) in self.session.app.upgrade_names() {
+                    if ui.button(format!("Fit {name}")).clicked() {
+                        self.run(&format!("fit {id} {number}"));
+                    }
+                }
+            }
+        }
     }
 
     fn details(&mut self, ui: &mut egui::Ui) {
@@ -141,7 +252,11 @@ impl Window {
             Thing::Train(id) => app.about_train(id),
             Thing::City(_) | Thing::Industry(_) => app.about_place(&name_of(app.game(), thing)),
         };
-        egui::ScrollArea::vertical().show(ui, |ui| ui.label(text));
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.label(text);
+            ui.separator();
+            self.actions(ui, thing);
+        });
     }
 
     fn map_area(&mut self, ui: &mut egui::Ui) {
@@ -149,9 +264,8 @@ impl Window {
         let pointed = self
             .map
             .show(ui, self.session.app.game(), &jams, self.selected);
-        if let Some(thing) = pointed.clicked {
-            self.session.touched();
-            self.selected = thing;
+        if let Some((thing, at)) = pointed {
+            self.pointed(thing, at);
         }
     }
 
@@ -170,13 +284,13 @@ impl Window {
             });
     }
 
-    /// With `--shot`: draw a few frames, save what is on screen and close.
+    /// With a picture asked for: draw a few frames, save what is on screen and close.
     fn take_shot(&mut self, ctx: &egui::Context) {
         let Some(path) = &self.shot else {
             return;
         };
         self.frames += 1;
-        if self.frames == 5 {
+        if self.frames == 8 {
             let slot = self.picture.clone();
             ctx.request_screenshot(move |image| {
                 if let Ok(mut slot) = slot.lock() {
@@ -193,14 +307,9 @@ impl Window {
         }
         ctx.request_repaint();
     }
-}
 
-impl eframe::App for Window {
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.session.app.save_journal();
-    }
-
-    fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    /// Draws one frame of the whole window.
+    pub fn draw(&mut self, root: &mut egui::Ui) {
         let ctx = root.ctx().clone();
         self.tick(&ctx);
         egui::Panel::top("menu").show(root, |ui| {
@@ -218,9 +327,20 @@ impl eframe::App for Window {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(root, |ui| self.map_area(ui));
+        self.show_dialog(&ctx);
         if self.session.app.finished() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         self.take_shot(&ctx);
+    }
+}
+
+impl eframe::App for Window {
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.session.app.save_journal();
+    }
+
+    fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.draw(root);
     }
 }

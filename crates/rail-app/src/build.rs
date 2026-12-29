@@ -253,7 +253,11 @@ impl App {
             self.send(Command::SetOrders { train, orders }, "")?;
             let _ = write!(out, " Train {train} is in service.");
         }
-        Ok(format!("{}\n{out}", self.map_view()))
+        Ok(if self.pictures {
+            format!("{}\n{out}", self.map_view())
+        } else {
+            out
+        })
     }
 
     pub(crate) fn signal_or_siding(

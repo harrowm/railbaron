@@ -6,6 +6,52 @@ use rail_core::world::TrainState;
 use std::fmt::Write as _;
 
 impl App {
+    /// True while a quoted scheme waits for `yes`.
+    #[must_use]
+    pub const fn awaiting(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    /// Drops a quoted scheme without building it.
+    pub fn cancel(&mut self) {
+        self.pending = None;
+    }
+
+    /// Towns and works, in alphabetical order.
+    #[must_use]
+    pub fn place_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.all_places().into_iter().map(|p| p.0).collect();
+        names.sort();
+        names
+    }
+
+    /// The goods which exist in this country by now.
+    #[must_use]
+    pub fn goods_names(&self) -> Vec<&'static str> {
+        let year = self.game.year();
+        self.game
+            .defs()
+            .resources
+            .iter()
+            .filter(|r| r.regions.overlaps(self.game.region()) && r.intro_year <= year)
+            .map(|r| r.name)
+            .collect()
+    }
+
+    /// The improvements which can be fitted to an engine, numbered as `fit` wants them.
+    #[must_use]
+    pub fn upgrade_names(&self) -> Vec<(usize, &'static str)> {
+        let year = self.game.year();
+        self.game
+            .defs()
+            .upgrades
+            .iter()
+            .enumerate()
+            .filter(|(_, u)| u.intro_year <= year)
+            .map(|(i, u)| (i, u.name))
+            .collect()
+    }
+
     /// Where trains keep meeting one another on the player's single line, in metres east and
     /// south; the worst first.
     #[must_use]

@@ -2,9 +2,9 @@
 //! for towns, works, stations, signals and trains. The signs are drawn here; there are no pictures
 //! loaded from files.
 
+use crate::view::{Thing, View, from_metres, middle_of, name_of, thing_at};
 use eframe::egui::{self, Color32, Pos2, Stroke, Vec2};
 use rail_core::world::{Game, NOBODY, NodeKind, TrainState};
-use rail_gui::view::{Thing, View, from_metres, middle_of, name_of, thing_at};
 
 /// The colours of the companies, the player's first.
 pub const LIVERY: [Color32; 4] = [
@@ -26,13 +26,14 @@ pub struct Map {
     pub view: View,
     /// The land, one pixel to a tile, made when first drawn.
     ground: Option<egui::TextureHandle>,
+    pub show_jams: bool,
+    pub show_names: bool,
+    /// Where the map was last drawn.
+    pub rect: egui::Rect,
 }
 
-/// What the mouse did on the map.
-pub struct Pointed {
-    /// The thing clicked, if the click was on one.
-    pub clicked: Option<Option<Thing>>,
-}
+/// A click: the thing clicked, if it was on one, and the map position.
+pub type Pointed = Option<(Option<Thing>, (f32, f32))>;
 
 impl Map {
     pub fn new(game: &Game) -> Self {
@@ -44,12 +45,22 @@ impl Map {
         Self {
             view: View::new(centre, 14.0),
             ground: None,
+            show_jams: true,
+            show_names: true,
+            rect: egui::Rect::NOTHING,
         }
     }
 
     /// Forgets the land, after another game has been loaded.
     pub fn reset(&mut self, game: &Game) {
+        let (jams, names) = (self.show_jams, self.show_names);
         *self = Self::new(game);
+        (self.show_jams, self.show_names) = (jams, names);
+    }
+
+    /// Zooms about the middle of the view.
+    pub fn zoom(&mut self, factor: f32) {
+        self.view.zoom_by((0.0, 0.0), (0.0, 0.0), factor);
     }
 
     fn ground(&mut self, ctx: &egui::Context, game: &Game) -> egui::TextureId {
@@ -91,6 +102,7 @@ impl Map {
     ) -> Pointed {
         let (rect, response) =
             ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
+        self.rect = rect;
         let mid = (rect.center().x, rect.center().y);
         if response.dragged() {
             let d = response.drag_delta();
@@ -192,10 +204,10 @@ impl Map {
             train(&painter, at, size, livery(t.owner), stuck);
             ring_if(&painter, selected == Some(Thing::Train(t.id)), at, size);
         }
-        for (at, name) in names {
+        for (at, name) in names.into_iter().filter(|_| self.show_names) {
             label(&painter, at, name);
         }
-        for &(x, y) in jams {
+        for &(x, y) in jams.iter().filter(|_| self.show_jams) {
             let at = screen(from_metres(game, x, y));
             painter.circle(
                 at,
@@ -213,14 +225,12 @@ impl Map {
                 .clone()
                 .on_hover_text_at_pointer(name_of(game, thing));
         }
-        let at = response
+        response
             .clicked()
             .then(|| response.interact_pointer_pos())
             .flatten()
-            .map(under);
-        Pointed {
-            clicked: at.map(|p| thing_at(game, p, reach)),
-        }
+            .map(under)
+            .map(|p| (thing_at(game, p, reach), p))
     }
 }
 
