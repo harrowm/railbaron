@@ -302,3 +302,51 @@ fn every_kind_of_goods_has_a_sign() {
         }
     }
 }
+
+#[test]
+fn an_idea_beyond_the_purse_pops_up_too() {
+    let (_, mut w) = window();
+    w.run("line London Glasgow");
+    w.run("yes");
+    w.dialog = None;
+    w.run("ideas");
+    let dear = w
+        .session
+        .app
+        .idea_list()
+        .iter()
+        .find(|i| i.1.contains("new line"))
+        .map(|i| i.0)
+        .unwrap();
+    w.run(&format!("idea {dear}"));
+    assert!(
+        matches!(&w.dialog, Some(Dialog::Notice(t)) if t.contains("Borrow")),
+        "{:?}",
+        w.dialog
+    );
+}
+
+#[test]
+fn a_refused_command_typed_in_the_window_pops_up_and_stays() {
+    let (ctx, mut w) = window();
+    frame(&ctx, &mut w, vec![]);
+    frame(&ctx, &mut w, vec![]);
+    let enter = Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame(&ctx, &mut w, vec![Event::Text("enlarge s9".into())]);
+    frame(&ctx, &mut w, vec![enter]);
+    for _ in 0..3 {
+        frame(&ctx, &mut w, vec![]);
+    }
+    assert_eq!(w.session.history, ["enlarge s9"]);
+    assert!(
+        matches!(w.dialog, Some(Dialog::Notice(_))),
+        "{:?}",
+        w.dialog
+    );
+}

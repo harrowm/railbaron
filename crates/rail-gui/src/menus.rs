@@ -27,6 +27,12 @@ impl Window {
         }
     }
 
+    /// Brings one of the separate windows to the front, in case it opened behind this one.
+    fn raise(ctx: &egui::Context, title: &str) {
+        let id = egui::ViewportId::from_hash_of(title);
+        ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Focus);
+    }
+
     pub(crate) fn menu_bar(&mut self, ui: &mut egui::Ui) {
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button("Game", |ui| {
@@ -58,8 +64,15 @@ impl Window {
                 }
             });
             ui.menu_button("Advice", |ui| {
-                self.command_entry(ui, "Ideas", "ideas");
-                self.command_entry(ui, "Rivals", "rivals");
+                if Self::entry(ui, "Ideas") {
+                    self.panes.ideas = true;
+                    self.run("ideas");
+                    Self::raise(ui.ctx(), "Ideas");
+                }
+                if Self::entry(ui, "Rivals") {
+                    self.panes.rivals = true;
+                    Self::raise(ui.ctx(), "Rivals");
+                }
             });
             ui.menu_button("View", |ui| {
                 if Self::entry(ui, "Zoom in") {
@@ -72,12 +85,19 @@ impl Window {
                 ui.checkbox(&mut self.map.show_names, "Names");
             });
             ui.menu_button("Windows", |ui| {
-                ui.checkbox(&mut self.panes.rivals, "Rivals");
-                ui.checkbox(&mut self.panes.ideas, "Ideas");
-                ui.checkbox(&mut self.panes.trains, "Trains");
-                ui.checkbox(&mut self.panes.money, "Money");
-                ui.checkbox(&mut self.panes.engines, "Engines");
-                ui.checkbox(&mut self.panes.key, "Map key");
+                let panes = &mut self.panes;
+                for (open, title) in [
+                    (&mut panes.rivals, "Rivals"),
+                    (&mut panes.ideas, "Ideas"),
+                    (&mut panes.trains, "Trains"),
+                    (&mut panes.money, "Money"),
+                    (&mut panes.engines, "Engines"),
+                    (&mut panes.key, "Map key"),
+                ] {
+                    if ui.checkbox(open, title).changed() && *open {
+                        Self::raise(ui.ctx(), title);
+                    }
+                }
             });
             ui.menu_button("Help", |ui| {
                 self.command_entry(ui, "Commands", "help");

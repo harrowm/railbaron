@@ -415,8 +415,9 @@ impl App {
                 from, to, goods, ..
             } => {
                 let quote = self.quote(&from, &to, Some((&goods, None)), None)?;
+                // Priced but beyond the purse: nothing was built.
                 if self.pending.is_none() {
-                    return Ok(quote);
+                    return Err(quote);
                 }
                 let built = self.confirm()?;
                 format!("{quote}\n{built}").replace(" Type `yes` to build.", "")
