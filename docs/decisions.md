@@ -91,4 +91,4 @@ Each decision made while building, with the reason. Newest last.
   speed of 1 to 10. The clock stops after five idle minutes. The standings are taken on 1 January 1960 and
   play may continue.
 - D33: Every rival may borrow. The careful one did not, and after selling its first losing trains could not
-  afford to build again. A test holds that within ten years every rival on every level beats an idle player.
+  afford to build again. A test holds that within ten years, on every level, at most one rival is behind an idle player.

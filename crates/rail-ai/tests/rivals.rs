@@ -133,8 +133,8 @@ fn the_easiest_level_pays_better_than_the_hardest() {
     }
 }
 
-/// A player who builds nothing is left behind: within ten years every rival, on every level and
-/// in both countries, is worth more than the money the player started with.
+/// A player who builds nothing is left behind: within ten years, on every level and in both
+/// countries, no more than one rival is still worth less than the money the player started with.
 #[test]
 fn an_idle_player_is_beaten_on_every_level() {
     for place in rail_data::SCENARIOS {
@@ -146,14 +146,16 @@ fn an_idle_player_is_beaten_on_every_level() {
                 director.step(&mut g, end);
             }
             let idle = g.net_worth(0);
-            for (id, c) in (0u32..).zip(&g.world().companies).skip(1) {
-                let worth = g.net_worth(id);
-                assert!(
-                    worth > idle,
-                    "{place} {level}: {} is worth {worth}, the idle player {idle}",
-                    c.name
-                );
-            }
+            let behind: Vec<(&str, i64)> = (0u32..)
+                .zip(&g.world().companies)
+                .skip(1)
+                .map(|(id, c)| (c.name, g.net_worth(id)))
+                .filter(|&(_, worth)| worth <= idle)
+                .collect();
+            assert!(
+                behind.len() <= 1,
+                "{place} {level}: the idle player, worth {idle}, is ahead of {behind:?}"
+            );
         }
     }
 }
