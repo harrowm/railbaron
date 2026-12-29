@@ -132,19 +132,24 @@ impl Ai {
             let Some(def) = d.resources.get(usize::from(res)) else {
                 continue;
             };
-            let mut buyers: Vec<((i32, i32), i64)> = Vec::new();
+            // Where it could go, how sure the sale is, and how much a day is wanted there.
+            let mut buyers: Vec<((i32, i32), i64, i64)> = Vec::new();
             for ind in &w.industries {
                 let kind = d.industries.get(usize::from(ind.kind));
                 if kind.is_some_and(|k| k.intro_year <= year && k.inputs.iter().any(|i| i.0 == res))
                 {
                     // A works only keeps buying while its own goods are carried away.
-                    buyers.push(((ind.tx, ind.ty), 7_000));
+                    buyers.push(((ind.tx, ind.ty), 7_000, i64::MAX));
                 }
             }
             if def.city_demand {
-                buyers.extend(w.cities.iter().map(|c| ((c.tx, c.ty), BP)));
+                let towns = w.cities.iter().filter(|c| c.pop >= def.town_min_pop);
+                buyers.extend(towns.map(|c| {
+                    let daily = pricing::appetite(c.pop, def.town_share_bp) / 5;
+                    ((c.tx, c.ty), BP, daily.max(1))
+                }));
             }
-            for (to, weight) in buyers {
+            for (to, weight, wanted) in buyers {
                 let tried = self.failed.iter().any(|&(r, a, b)| {
                     r == res
                         && (near(a, from, 1) && near(b, to, 1)
@@ -166,7 +171,7 @@ impl Ai {
                 // a long run means few round trips.
                 let round_trip_min = dist.saturating_mul(2) / pace + 240;
                 let per_train = load * 1_440 / round_trip_min.max(1);
-                let carried = supply.min(120).min(per_train * 2).max(1);
+                let carried = supply.min(120).min(per_train * 2).min(wanted).max(1);
                 let per_day = carried.saturating_mul(def.base_price)
                     * pricing::distance_bp(dist, def.category)
                     / BP;

@@ -220,7 +220,11 @@ impl Game {
             let travels = matches!(def.category, Category::Passenger | Category::Mail);
             let from = self.w.stations.get(origin as usize);
             let other_town = |c: &u32| !travels || from.is_none_or(|o| !o.cities.contains(c));
-            if st.cities.iter().any(other_town) {
+            let big_enough = |c: &u32| {
+                let town = self.w.cities.get(*c as usize);
+                town.is_some_and(|t| t.pop >= def.town_min_pop)
+            };
+            if st.cities.iter().any(|c| other_town(c) && big_enough(c)) {
                 return u32::MAX;
             }
         }
@@ -241,6 +245,7 @@ impl Game {
             return (0, 0);
         };
         let (base_price, perish) = (def.base_price, def.perish);
+        let share = def.town_share_bp;
         let (Some(st), Some(from)) = (
             self.w.stations.get(station as usize),
             self.w.stations.get(batch.origin as usize),
@@ -289,7 +294,7 @@ impl Game {
                     city.saturation.len() - 1
                 });
                 if let Some((_, recent)) = city.saturation.get_mut(slot) {
-                    demand = pricing::demand_bp(*recent, pop);
+                    demand = pricing::demand_bp(*recent, pricing::appetite(pop, share));
                     *recent = recent.saturating_add(i64::from(left));
                 }
             }

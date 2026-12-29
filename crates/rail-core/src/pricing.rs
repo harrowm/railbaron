@@ -36,10 +36,17 @@ pub fn freshness_bp(perish: Option<Perish>, age_ticks: u64) -> i64 {
     BP - lost
 }
 
+/// How many units of a good a town of this size soaks up before its price is at the bottom: a
+/// bigger town, and a commoner want, soak up more.
+#[must_use]
+pub fn appetite(population: i64, share_bp: i64) -> i64 {
+    mul_bp(population / 250, share_bp).max(5)
+}
+
 /// How much a town still wants a good it has recently received `recent` units of.
 #[must_use]
-pub fn demand_bp(recent: i64, population: i64) -> i64 {
-    let appetite = (population / 250).max(50);
+pub fn demand_bp(recent: i64, appetite: i64) -> i64 {
+    let appetite = appetite.max(1);
     BP - recent.clamp(0, appetite) * 6_000 / appetite
 }
 
@@ -175,9 +182,11 @@ mod tests {
 
     #[test]
     fn saturated_markets_pay_less() {
-        assert_eq!(demand_bp(0, 50_000), BP);
-        assert_eq!(demand_bp(100, 50_000), 7_000);
-        assert_eq!(demand_bp(10_000, 50_000), 4_000);
+        assert_eq!(demand_bp(0, 200), BP);
+        assert_eq!(demand_bp(100, 200), 7_000);
+        assert_eq!(appetite(240_000, 6_000), 576);
+        assert_eq!(appetite(1_000, 6_000), 5);
+        assert_eq!(demand_bp(10_000, 200), 4_000);
     }
 
     #[test]

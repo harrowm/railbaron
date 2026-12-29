@@ -47,6 +47,22 @@ const RESOURCES: &[Res] = &[
     ("Fuel", Finished, 580, Tank, 1870, true, B),
 ];
 
+/// What a town wants of a good: the least people it must have, and how hearty the appetite is in
+/// hundredths of a per cent of that for passengers. Small towns live on the plain things; finer
+/// goods, and the materials of its own workshops, wait for a bigger town.
+fn town_want(name: &str) -> Option<(i64, i64)> {
+    Some(match name {
+        "Passengers" | "Coal" | "Bread" | "Cloth" | "Mail" | "Beer" => (0, 10_000),
+        "Milk" | "Meat" | "Fuel" => (20_000, 10_000),
+        "Pottery" | "Lumber" | "Flour" => (30_000, 8_000),
+        "Furniture" => (40_000, 8_000),
+        "Wool" => (80_000, 3_000),
+        "Machinery" => (80_000, 6_000),
+        "Bullion" => (150_000, 2_000),
+        _ => return None,
+    })
+}
+
 fn resource_id(name: &str) -> u16 {
     // A misspelt name yields an id that `Definitions::validate` rejects.
     (0u16..)
@@ -136,7 +152,9 @@ fn resources(usa: bool) -> Vec<ResourceDef> {
                     load_bp,
                     perish,
                     intro_year,
-                    city_demand,
+                    city_demand: city_demand || town_want(name).is_some(),
+                    town_min_pop: town_want(name).map_or(0, |w| w.0),
+                    town_share_bp: town_want(name).map_or(10_000, |w| w.1),
                     regions,
                 }
             },

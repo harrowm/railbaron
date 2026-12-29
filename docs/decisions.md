@@ -72,3 +72,7 @@ Each decision made while building, with the reason. Newest last.
 - D27: An interim windowed front end, `rail-gui`, uses `eframe`/`egui`. It is the one exception to D1:
   the engine, computer players, shared game logic (`rail-app`) and terminal game stay dependency-free.
   Menus and clicks build the same command lines the terminal accepts, so saves and logs are shared.
+- D28: Towns want goods according to size (`catalogue.rs town_want`): everyday goods anywhere, finer goods
+  and workshop materials only above a population. A town's appetite, the units it takes before the price
+  reaches its floor, is population / 250 times the good's share. Thresholds are low enough for American
+  towns of 1830. Rivals plan with the same figures. Save version 8.

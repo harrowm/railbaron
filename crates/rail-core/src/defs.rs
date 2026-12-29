@@ -122,6 +122,10 @@ pub struct ResourceDef {
     pub intro_year: u16,
     /// True if cities consume it.
     pub city_demand: bool,
+    /// The least people a town must have to want it.
+    pub town_min_pop: i64,
+    /// How hearty a town's appetite for it is, against its appetite for passengers.
+    pub town_share_bp: i64,
     /// Scenarios where it exists.
     pub regions: Regions,
 }

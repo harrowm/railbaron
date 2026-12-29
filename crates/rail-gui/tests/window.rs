@@ -254,7 +254,31 @@ fn towns_and_works_say_what_they_take_and_make() {
             .any(|r| r.goods == "Coal" && r.pay > 0 && r.percent == 100)
     );
     assert!(buys.windows(2).all(|p| p[0].pay >= p[1].pay));
-    assert!(app.town_sends().contains(&"Passengers"));
+    assert!(
+        app.town_sends(london)
+            .iter()
+            .any(|s| s.0 == "Passengers" && s.1 > 100)
+    );
+    // A small town wants less, and fewer kinds of thing, than a great one.
+    let cardiff = app.town_buys(town(&w, "Cardiff").0);
+    assert!(cardiff.len() < buys.len());
+    assert!(!cardiff.iter().any(|r| r.goods == "Machinery"));
+    let few = cardiff
+        .iter()
+        .find(|r| r.goods == "Passengers")
+        .map(|r| r.daily);
+    let many = buys
+        .iter()
+        .find(|r| r.goods == "Passengers")
+        .map(|r| r.daily);
+    assert!(few < many);
+    let manchester = town(&w, "Manchester").0;
+    assert!(app.goods_nearby(manchester).iter().any(|g| g.0 == "Cloth"));
+    assert!(
+        app.needs_nearby(manchester)
+            .iter()
+            .any(|g| g.0.goods == "Cotton")
+    );
     let works = app.game().world().industries.len();
     assert!((0..works).all(|i| !app.works_makes(i).is_empty()));
     assert!((0..works).any(|i| !app.works_needs(i).is_empty()));

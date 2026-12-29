@@ -13,6 +13,8 @@
 - Menus and forms for building, trains and money; lines and stations are built by clicking the map, and
   quoted prices are confirmed with a button.
 - Separate windows for rivals, ideas, trains, money and engines.
+- Towns want goods according to their size, and hovering shows what each wants a day and what it and the
+  works beside it can supply. Older saved games no longer load.
 - A sign for each kind of goods, shown beside the works that makes it, with a key; resting the mouse on a
   town, works or station shows what it takes, makes or holds, and what carrying it pays.
 - Wooden, iron and steel rail with axle-load limits; relaying and demolition.

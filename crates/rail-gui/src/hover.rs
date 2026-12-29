@@ -19,23 +19,32 @@ fn town(ui: &mut egui::Ui, app: &App, i: usize) {
         return;
     };
     ui.label(format!("{} people", c.pop));
-    ui.label("Pays per unit carried 50 km:");
+    ui.label("Wants (pay per unit carried 50 km):");
     for r in app.town_buys(i) {
         let glut = if r.percent < 100 {
-            format!("  (glutted: {}% of full price)", r.percent)
+            format!(", now {}% of full", r.percent)
         } else {
             String::new()
         };
-        let words = format!("{}  {}{glut}", r.goods, app.format_rate(r.pay));
+        let words = format!(
+            "{}  {}  about {} a day{glut}",
+            r.goods,
+            app.format_rate(r.pay),
+            r.daily.max(1)
+        );
         row(ui, r.goods, words);
     }
-    ui.label("Sends out:");
-    ui.horizontal(|ui| {
-        for goods in app.town_sends() {
-            icons::show(ui, goods);
-            ui.label(goods);
-        }
-    });
+    for (r, who) in app.needs_nearby(i) {
+        let words = format!("{}  {}  for {who}", r.goods, app.format_rate(r.pay));
+        row(ui, r.goods, words);
+    }
+    ui.label("Supplies:");
+    for (goods, daily) in app.town_sends(i) {
+        row(ui, goods, format!("{goods}, about {daily} a day"));
+    }
+    for (goods, from) in app.goods_nearby(i) {
+        row(ui, goods, format!("{goods} from {from}"));
+    }
 }
 
 /// Fills the box shown over `thing`.

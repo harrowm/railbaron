@@ -24,6 +24,8 @@ pub fn defs() -> Definitions {
         perish,
         intro_year: 1800,
         city_demand,
+        town_min_pop: 0,
+        town_share_bp: 10_000,
         regions: Regions::BOTH,
     };
     let ind = |name, inputs: &[(u16, u32)], outputs: &[(u16, u32)]| IndustryDef {
